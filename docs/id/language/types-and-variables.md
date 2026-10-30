@@ -87,3 +87,34 @@ algorithm
     print "Umur: ", umurSaya, ", Harga: Rp", harga
 endprogram
 ```
+
+---
+
+## 5. Tipe Pointer & `nil`
+
+DAP mendukung penuh tipe pointer, alokasi memori dinamis di heap, dan pembentukan struktur data rekursif melalui sintaksis `pointer to <Tipe>`.
+
+### Deklarasi Pointer
+Pointer dideklarasikan dengan menuliskan `pointer to` diikuti tipe target. Secara bawaan, pointer bernilai literal khusus `nil` sebelum dialokasikan atau diisi alamat memori.
+
+```javascript
+program ContohPointer
+dictionary
+    x : integer
+    p : pointer to integer
+algorithm
+    x <- 42
+    p <- &x            {{ Operator address-of: p menunjuk ke alamat x }}
+    print "Nilai: ", *p {{ Operator dereference: mencetak 42 }}
+
+    *p <- 100          {{ Mengubah nilai melalui pointer }}
+    print "Nilai baru x: ", x  {{ mencetak 100 }}
+endprogram
+```
+
+### Literal `nil`
+Kata kunci `nil` merepresentasikan nilai pointer kosong, belum terhubung, atau penanda simpul akhir (terminator). `nil` digunakan untuk menginisialisasi kepala linked list atau penanda ujung rantai node.
+
+> [!TIP]
+> Pointer adalah fondasi utama dalam pembentukan struktur data dinamis seperti Linked List dan Stack. Untuk panduan lengkap manajemen memori dinamis (`allocate`/`deallocate`) dan akses field pointer (`->`), lihat panduan [Pointer & Memori Dinamis](../data-structures/pointers-and-memory.md).
+

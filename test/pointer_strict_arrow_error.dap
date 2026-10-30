@@ -1,0 +1,7 @@
+program StrictArrowError
+dictionary
+    type List : < first : integer >
+    L : List
+algorithm
+    L->first <- 10
+endprogram

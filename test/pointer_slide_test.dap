@@ -1,0 +1,63 @@
+program SlidePointerTest
+dictionary
+    x, y : integer
+    p1, p2 : pointer to integer
+    a, b, c : integer
+    p3 : pointer to integer
+algorithm
+    // Slide 17
+    x <- 5
+    y <- 10
+    p1 <- &x
+    *p1 <- 7
+    output(x)
+    output(*p1)
+
+    p2 <- &y
+    x <- *p2
+    output(x)
+    output(*p2)
+
+    p2 <- &x
+    p1 <- p2
+    *p2 <- 6
+    output(x)
+    output(*p1)
+    output(*p2)
+
+    // Slide 19
+    a <- 10
+    b <- 15
+    p1 <- &b
+    p2 <- p1
+    c <- 27
+    p1 <- &c
+    a <- *p1
+    p3 <- &b
+    *p2 <- 8
+    output(a)
+    output(b)
+    output(c)
+    output(*p1)
+    output(*p2)
+    output(*p3)
+
+    // Slide 20
+    a <- 10
+    b <- 15
+    c <- 27
+    p1 <- &a
+    p2 <- &b
+    *p1 <- c
+    a <- *p2
+    b <- 6
+    p3 <- &b
+    p3 <- &c
+    *p1 <- *p3
+    output(a)
+    output(b)
+    output(c)
+    output(*p1)
+    output(*p2)
+    output(*p3)
+endprogram

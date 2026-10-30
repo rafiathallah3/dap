@@ -1,0 +1,2 @@
+File: pointer_strict_dot_error.dap, line 8, in <program>
+Runtime Error: Cannot use '.' on pointer; use '->' to access fields of a pointer

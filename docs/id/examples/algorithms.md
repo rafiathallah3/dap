@@ -81,7 +81,7 @@ endprogram
 
 ## 3. Pembangkit Deret Fibonacci
 
-Menghasilkan $N$ bilangan pertama dari deret Fibonacci:
+Menghasilkan N bilangan pertama dari deret Fibonacci:
 
 ```javascript
 program PembangkitFibonacci

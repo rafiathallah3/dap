@@ -91,6 +91,19 @@ func PrintTreeAST(node Expr, indent string, last bool) {
 		children = []Expr{n.Object}
 	case MemberAssignNode:
 		children = []Expr{n.MemberAccess, n.ValueNode}
+	case PointerTypeNode:
+		children = []Expr{n.TargetType}
+	case PointerMemberAccessNode:
+		info = fmt.Sprintf(": ->%s", n.MemberTok.Value)
+		children = []Expr{n.Object}
+	case PointerMemberAssignNode:
+		children = []Expr{n.PointerAccess, n.ValueNode}
+	case DerefNode:
+		children = []Expr{n.PointerExpr}
+	case DerefAssignNode:
+		children = []Expr{n.DerefNode, n.ValueNode}
+	case AddressOfNode:
+		children = []Expr{n.TargetExpr}
 	case TypeAliasNode:
 		info = fmt.Sprintf(": %s", n.AliasName.Value)
 		children = []Expr{n.TargetType}
@@ -256,6 +269,21 @@ func ASTToMap(node Expr) any {
 	case MemberAssignNode:
 		res["target"] = ASTToMap(n.MemberAccess)
 		res["value"] = ASTToMap(n.ValueNode)
+	case PointerTypeNode:
+		res["target_type"] = ASTToMap(n.TargetType)
+	case PointerMemberAccessNode:
+		res["object"] = ASTToMap(n.Object)
+		res["member"] = n.MemberTok.Value
+	case PointerMemberAssignNode:
+		res["target"] = ASTToMap(n.PointerAccess)
+		res["value"] = ASTToMap(n.ValueNode)
+	case DerefNode:
+		res["pointer"] = ASTToMap(n.PointerExpr)
+	case DerefAssignNode:
+		res["target"] = ASTToMap(n.DerefNode)
+		res["value"] = ASTToMap(n.ValueNode)
+	case AddressOfNode:
+		res["target"] = ASTToMap(n.TargetExpr)
 	case TypeAliasNode:
 		res["alias_name"] = n.AliasName.Value
 		res["target_type"] = ASTToMap(n.TargetType)

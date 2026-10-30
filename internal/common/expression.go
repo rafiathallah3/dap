@@ -58,6 +58,18 @@ func PrintValueAST(n Expr) string {
 		return fmt.Sprintf("TYPE %s: %s", n.AliasName.Value, PrintValueAST(n.TargetType))
 	case StructTypeNode:
 		return fmt.Sprintf("TYPE %s < STRUCT >", n.StructName.Value)
+	case PointerTypeNode:
+		return fmt.Sprintf("pointer to %s", PrintValueAST(n.TargetType))
+	case PointerMemberAccessNode:
+		return fmt.Sprintf("%s->%s", PrintValueAST(n.Object), n.MemberTok.Value)
+	case PointerMemberAssignNode:
+		return fmt.Sprintf("%s <- %s", PrintValueAST(n.PointerAccess), PrintValueAST(n.ValueNode))
+	case DerefNode:
+		return fmt.Sprintf("*(%s)", PrintValueAST(n.PointerExpr))
+	case DerefAssignNode:
+		return fmt.Sprintf("%s <- %s", PrintValueAST(n.DerefNode), PrintValueAST(n.ValueNode))
+	case AddressOfNode:
+		return fmt.Sprintf("&(%s)", PrintValueAST(n.TargetExpr))
 	case CallNode:
 		hasil := PrintValueAST(n.NodeToCall) + "("
 		for i, v := range n.ArgNodes {
@@ -133,6 +145,81 @@ func (n MemberAssignNode) Print() string                { return PrintValueAST(n
 func (n MemberAssignNode) Name() string                 { return "MemberAssignNode" }
 func (n MemberAssignNode) GetPosStart() *tools.Position { return n.Pos_Start }
 func (n MemberAssignNode) GetPosEnd() *tools.Position   { return n.Pos_End }
+
+type PointerTypeNode struct {
+	TargetType Expr
+	Pos_Start  *tools.Position
+	Pos_End    *tools.Position
+}
+
+func (n PointerTypeNode) expr()                        {}
+func (n PointerTypeNode) Print() string                { return PrintValueAST(n) }
+func (n PointerTypeNode) Name() string                 { return "PointerTypeNode" }
+func (n PointerTypeNode) GetPosStart() *tools.Position { return n.Pos_Start }
+func (n PointerTypeNode) GetPosEnd() *tools.Position   { return n.Pos_End }
+
+type PointerMemberAccessNode struct {
+	Object    Expr
+	MemberTok lexer.Token
+	Pos_Start *tools.Position
+	Pos_End   *tools.Position
+}
+
+func (n PointerMemberAccessNode) expr()                        {}
+func (n PointerMemberAccessNode) Print() string                { return PrintValueAST(n) }
+func (n PointerMemberAccessNode) Name() string                 { return "PointerMemberAccessNode" }
+func (n PointerMemberAccessNode) GetPosStart() *tools.Position { return n.Pos_Start }
+func (n PointerMemberAccessNode) GetPosEnd() *tools.Position   { return n.Pos_End }
+
+type PointerMemberAssignNode struct {
+	PointerAccess PointerMemberAccessNode
+	ValueNode     Expr
+	Pos_Start     *tools.Position
+	Pos_End       *tools.Position
+}
+
+func (n PointerMemberAssignNode) expr()                        {}
+func (n PointerMemberAssignNode) Print() string                { return PrintValueAST(n) }
+func (n PointerMemberAssignNode) Name() string                 { return "PointerMemberAssignNode" }
+func (n PointerMemberAssignNode) GetPosStart() *tools.Position { return n.Pos_Start }
+func (n PointerMemberAssignNode) GetPosEnd() *tools.Position   { return n.Pos_End }
+
+type DerefNode struct {
+	PointerExpr Expr
+	Pos_Start   *tools.Position
+	Pos_End     *tools.Position
+}
+
+func (n DerefNode) expr()                        {}
+func (n DerefNode) Print() string                { return PrintValueAST(n) }
+func (n DerefNode) Name() string                 { return "DerefNode" }
+func (n DerefNode) GetPosStart() *tools.Position { return n.Pos_Start }
+func (n DerefNode) GetPosEnd() *tools.Position   { return n.Pos_End }
+
+type DerefAssignNode struct {
+	DerefNode DerefNode
+	ValueNode Expr
+	Pos_Start *tools.Position
+	Pos_End   *tools.Position
+}
+
+func (n DerefAssignNode) expr()                        {}
+func (n DerefAssignNode) Print() string                { return PrintValueAST(n) }
+func (n DerefAssignNode) Name() string                 { return "DerefAssignNode" }
+func (n DerefAssignNode) GetPosStart() *tools.Position { return n.Pos_Start }
+func (n DerefAssignNode) GetPosEnd() *tools.Position   { return n.Pos_End }
+
+type AddressOfNode struct {
+	TargetExpr Expr
+	Pos_Start  *tools.Position
+	Pos_End    *tools.Position
+}
+
+func (n AddressOfNode) expr()                        {}
+func (n AddressOfNode) Print() string                { return PrintValueAST(n) }
+func (n AddressOfNode) Name() string                 { return "AddressOfNode" }
+func (n AddressOfNode) GetPosStart() *tools.Position { return n.Pos_Start }
+func (n AddressOfNode) GetPosEnd() *tools.Position   { return n.Pos_End }
 
 type NumberNode struct {
 	Token     lexer.Token
@@ -339,6 +426,10 @@ func (n RepeatNode) GetPosEnd() *tools.Position   { return n.Pos_end }
 type FuncNode struct {
 	VarNameTok       *lexer.Token
 	ArgNameToks      []lexer.Token
+	ArgModifiers     []string
+	ArgTypes         []Expr
+	ReturnType       Expr
+	IsProcedure      bool
 	BodyNode         Expr
 	ShouldAutoReturn bool
 	Pos_Start        *tools.Position

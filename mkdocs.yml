@@ -78,6 +78,12 @@ nav:
           - Functions: language/functions.md
           - Input & Output: language/io.md
           - Arrays & Structs: language/arrays-and-structs.md
+      - Data Structure:
+          - Pointers & Dynamic Memory: data-structures/pointers-and-memory.md
+          - Singly Linked List: data-structures/singly-linked-list.md
+          - Doubly Linked List: data-structures/doubly-linked-list.md
+          - Multi-Linked List: data-structures/multi-linked-list.md
+          - Stack: data-structures/stack.md
       - Tooling & CLI: guide/cli.md
       - Examples: examples/algorithms.md
   - Bahasa Indonesia:
@@ -93,5 +99,11 @@ nav:
           - Fungsi & Subrutin: id/language/functions.md
           - Input & Output: id/language/io.md
           - Array & Record (Struct): id/language/arrays-and-structs.md
+      - Struktur Data:
+          - Pointer & Memori Dinamis: id/data-structures/pointers-and-memory.md
+          - Singly Linked List: id/data-structures/singly-linked-list.md
+          - Doubly Linked List: id/data-structures/doubly-linked-list.md
+          - Multi-Linked List: id/data-structures/multi-linked-list.md
+          - Stack: id/data-structures/stack.md
       - Alat & CLI: id/guide/cli.md
       - Contoh Algoritma: id/examples/algorithms.md

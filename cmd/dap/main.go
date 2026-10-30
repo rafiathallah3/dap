@@ -18,13 +18,13 @@ var (
 	// Version nyimpen versi aplikasi DAP sekarang.
 	Version = "v1.0.2"
 
-	showToken        = false
-	showAST          = false
-	showASTJSON      = false
-	showBytecode     = false
-	compileMode      = false
-	vmMode           = false
-	outputFile       = ""
+	showToken    = false
+	showAST      = false
+	showASTJSON  = false
+	showBytecode = false
+	compileMode  = false
+	vmMode       = false
+	outputFile   = ""
 
 	globalSymbolTable = &common.SymbolTable{
 		Symbols: make(map[string]common.Value),

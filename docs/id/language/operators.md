@@ -58,14 +58,32 @@ Operator logika menggabungkan dua atau lebih kondisi boolean:
 
 ---
 
-## 5. Prioritas Operator (Precedence)
+## 5. Operator Pointer & Memori
+
+DAP menyediakan operator khusus untuk bekerja langsung dengan referensi memori, pointer, dan variabel heap:
+
+| Operator | Nama | Sintaksis | Deskripsi | Contoh |
+| :--- | :--- | :--- | :--- | :--- |
+| `->` | Akses Anggota Pointer | `ptr->field` | Mengakses atau mengubah nilai field record melalui pointer | `node->info <- 10` |
+| `*` | Dereference | `*ptr` | Mengakses atau mengubah nilai yang disimpan pada alamat memori pointer | `val <- *ptr` atau `*ptr <- 99` |
+| `&` | Address-Of | `&var` | Mengambil alamat memori suatu variabel | `ptr <- &x` |
+
+> [!IMPORTANT]
+> **Aturan Ketat Pointer vs. Nilai Statis**:
+> - Gunakan titik (`.`) **khusus** untuk instans record non-pointer (misalnya `L.first`).
+> - Gunakan panah kanan (`->`) **khusus** untuk referensi pointer ke record (misalnya `P->info`).
+> - Menggunakan `.` pada pointer atau `->` pada struct biasa akan memicu galat runtime (*runtime error*).
+
+---
+
+## 6. Prioritas Operator (Precedence)
 
 Urutan evaluasi operator dari prioritas tertinggi ke terendah:
 
 1. Tanda kurung: `( ... )`
-2. Akses anggota record / elemen array: `.`, `[ ]`
+2. Akses anggota record / elemen array / panah pointer: `.`, `[ ]`, `->`
 3. Pemangkatan: `^`
-4. Unary: `-`, `!`
+4. Unary: `-`, `!`, `*` (dereference), `&` (address-of)
 5. Perkalian & pembagian: `*`, `/`, `div`, `%`
 6. Penjumlahan & pengurangan: `+`, `-`
 7. Relasional: `<`, `<=`, `>`, `>=`

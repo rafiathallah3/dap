@@ -1,0 +1,180 @@
+{{ Doubly Linked List (DLL) ADT Example in DAP }}
+program DoublyLinkedListDemo
+dictionary
+    type ElmList2 : <
+        info : integer,
+        next : pointer to ElmList2,
+        prev : pointer to ElmList2
+    >
+    type Address2 : pointer to ElmList2
+    type List2 : <
+        first : Address2,
+        last  : Address2
+    >
+
+    procedure createList(out L : List2)
+        L.first <- nil
+        L.last  <- nil
+    endprocedure
+
+    procedure alokasi(out P : Address2, in X : integer)
+        allocate(P)
+        P->info <- X
+        P->next <- nil
+        P->prev <- nil
+    endprocedure
+
+    procedure dealokasi(inout P : Address2)
+        deallocate(P)
+    endprocedure
+
+    procedure insertFirst(inout L : List2, in P : Address2)
+        if L.first != nil and L.last != nil then
+            P->next <- L.first
+            L.first->prev <- P
+            L.first <- P
+        else
+            L.first <- P
+            L.last  <- P
+        endif
+    endprocedure
+
+    procedure insertLast(inout L : List2, in P : Address2)
+        if L.first != nil and L.last != nil then
+            P->prev <- L.last
+            L.last->next <- P
+            L.last <- P
+        else
+            L.first <- P
+            L.last  <- P
+        endif
+    endprocedure
+
+    procedure insertAfter(inout L : List2, in P : Address2, in Prec : Address2)
+        if Prec != nil then
+            P->next <- Prec->next
+            P->prev <- Prec
+            if Prec->next != nil then
+                Prec->next->prev <- P
+            else
+                L.last <- P
+            endif
+            Prec->next <- P
+        endif
+    endprocedure
+
+    procedure deleteFirst(inout L : List2, out P : Address2)
+        if L.first != nil then
+            P <- L.first
+            if L.first == L.last then
+                L.first <- nil
+                L.last  <- nil
+            else
+                L.first <- L.first->next
+                L.first->prev <- nil
+                P->next <- nil
+            endif
+        else
+            P <- nil
+        endif
+    endprocedure
+
+    procedure deleteLast(inout L : List2, out P : Address2)
+        if L.last != nil then
+            P <- L.last
+            if L.first == L.last then
+                L.first <- nil
+                L.last  <- nil
+            else
+                L.last <- L.last->prev
+                L.last->next <- nil
+                P->prev <- nil
+            endif
+        else
+            P <- nil
+        endif
+    endprocedure
+
+    function search(L : List2, X : integer) -> Address2
+        dictionary
+            curr : Address2
+        algorithm
+            curr <- L.first
+            while curr != nil do
+                if curr->info == X then
+                    return curr
+                endif
+                curr <- curr->next
+            endwhile
+            return nil
+    endfunction
+
+    procedure printForward(in L : List2)
+        dictionary
+            curr : Address2
+        algorithm
+            output("--- DLL Forward Traversal ---")
+            if L.first == nil then
+                output("[Empty List]")
+            else
+                curr <- L.first
+                while curr != nil do
+                    output(curr->info)
+                    curr <- curr->next
+                endwhile
+            endif
+    endprocedure
+
+    procedure printBackward(in L : List2)
+        dictionary
+            curr : Address2
+        algorithm
+            output("--- DLL Backward Traversal ---")
+            if L.last == nil then
+                output("[Empty List]")
+            else
+                curr <- L.last
+                while curr != nil do
+                    output(curr->info)
+                    curr <- curr->prev
+                endwhile
+            endif
+    endprocedure
+
+    L : List2
+    P, Prec : Address2
+algorithm
+    createList(L)
+    printForward(L)
+
+    alokasi(P, 12)
+    insertFirst(L, P)
+
+    alokasi(P, 6)
+    insertFirst(L, P)
+
+    alokasi(P, 89)
+    insertLast(L, P)
+
+    Prec <- search(L, 12)
+    if Prec != nil then
+        alokasi(P, 68)
+        insertAfter(L, P, Prec)
+    endif
+
+    printForward(L)
+    printBackward(L)
+
+    deleteFirst(L, P)
+    output("Deleted First Element:")
+    output(P->info)
+    dealokasi(P)
+
+    deleteLast(L, P)
+    output("Deleted Last Element:")
+    output(P->info)
+    dealokasi(P)
+
+    printForward(L)
+    printBackward(L)
+endprogram

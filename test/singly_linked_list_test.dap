@@ -1,0 +1,172 @@
+program SinglyLinkedListTest
+dictionary
+    type ElmList : <
+        info : integer,
+        next : pointer to ElmList
+    >
+    type Address : pointer to ElmList
+    type List : <
+        first : Address
+    >
+
+    procedure createList(out L : List)
+        L.first <- nil
+    endprocedure
+
+    procedure alokasi(out P : Address, in X : integer)
+        allocate(P)
+        P->info <- X
+        P->next <- nil
+    endprocedure
+
+    procedure dealokasi(inout P : Address)
+        deallocate(P)
+    endprocedure
+
+    procedure insertFirst(inout L : List, in P : Address)
+        P->next <- L.first
+        L.first <- P
+    endprocedure
+
+    procedure insertLast(inout L : List, in P : Address)
+        dictionary
+            last : Address
+        algorithm
+            if L.first == nil then
+                L.first <- P
+            else
+                last <- L.first
+                while last->next != nil do
+                    last <- last->next
+                endwhile
+                last->next <- P
+            endif
+    endprocedure
+
+    procedure insertAfter(inout L : List, in P : Address, in Prec : Address)
+        if Prec != nil then
+            P->next <- Prec->next
+            Prec->next <- P
+        endif
+    endprocedure
+
+    procedure deleteFirst(inout L : List, out P : Address)
+        if L.first != nil then
+            P <- L.first
+            L.first <- L.first->next
+            P->next <- nil
+        else
+            P <- nil
+        endif
+    endprocedure
+
+    procedure deleteLast(inout L : List, out P : Address)
+        dictionary
+            last, prev : Address
+        algorithm
+            if L.first == nil then
+                P <- nil
+            else
+                if L.first->next == nil then
+                    P <- L.first
+                    L.first <- nil
+                else
+                    prev <- nil
+                    last <- L.first
+                    while last->next != nil do
+                        prev <- last
+                        last <- last->next
+                    endwhile
+                    P <- last
+                    prev->next <- nil
+                endif
+            endif
+    endprocedure
+
+    procedure deleteAfter(inout L : List, out P : Address, in Prec : Address)
+        if Prec != nil and Prec->next != nil then
+            P <- Prec->next
+            Prec->next <- P->next
+            P->next <- nil
+        else
+            P <- nil
+        endif
+    endprocedure
+
+    function search(L : List, X : integer) -> Address
+        dictionary
+            curr : Address
+        algorithm
+            curr <- L.first
+            while curr != nil do
+                if curr->info == X then
+                    return curr
+                endif
+                curr <- curr->next
+            endwhile
+            return nil
+    endfunction
+
+    procedure printList(in L : List)
+        dictionary
+            curr : Address
+        algorithm
+            if L.first == nil then
+                output("EMPTY")
+            else
+                curr <- L.first
+                while curr != nil do
+                    output(curr->info)
+                    curr <- curr->next
+                endwhile
+            endif
+    endprocedure
+
+    L : List
+    P, Prec : Address
+algorithm
+    createList(L)
+    printList(L)
+
+    alokasi(P, 10)
+    insertFirst(L, P)
+
+    alokasi(P, 5)
+    insertFirst(L, P)
+
+    alokasi(P, 20)
+    insertLast(L, P)
+
+    Prec <- search(L, 10)
+    if Prec != nil then
+        output("FOUND 10")
+    endif
+
+    alokasi(P, 15)
+    insertAfter(L, P, Prec)
+
+    printList(L)
+
+    deleteFirst(L, P)
+    output("DELETED FIRST:")
+    output(P->info)
+    dealokasi(P)
+
+    deleteLast(L, P)
+    output("DELETED LAST:")
+    output(P->info)
+    dealokasi(P)
+
+    Prec <- search(L, 10)
+    deleteAfter(L, P, Prec)
+    output("DELETED AFTER:")
+    output(P->info)
+    dealokasi(P)
+
+    printList(L)
+
+    deleteFirst(L, P)
+    dealokasi(P)
+
+    printList(L)
+endprogram

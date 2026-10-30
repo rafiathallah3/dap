@@ -145,13 +145,225 @@ func PrintValueInterpreter(n Value) string {
 		return sb.String()
 	case Type:
 		return "<type>"
+	case Pointer:
+		return n.Print()
 	case Null:
-		return "NULL"
+		return "NIL"
 	case *RTResult:
 		return PrintValueInterpreter(n.Value)
 	}
 
 	return ""
+}
+
+// MemoryCell represents a cell of memory that can hold a Value.
+type MemoryCell interface {
+	Get() (Value, *Error)
+	Set(Value) *Error
+	Address() uint64
+}
+
+// HeapCell represents a dynamically allocated memory cell.
+type HeapCell struct {
+	Addr  uint64
+	Val   Value
+	Freed bool
+}
+
+func (c *HeapCell) Address() uint64 {
+	return c.Addr
+}
+
+func (c *HeapCell) Get() (Value, *Error) {
+	if c.Freed {
+		return nil, &Error{ErrorName: "Runtime Error", Details: "Segmentation fault: dereferencing freed/deallocated memory"}
+	}
+	return c.Val, nil
+}
+
+func (c *HeapCell) Set(v Value) *Error {
+	if c.Freed {
+		return &Error{ErrorName: "Runtime Error", Details: "Segmentation fault: writing to freed/deallocated memory"}
+	}
+	c.Val = v
+	return nil
+}
+
+// VariableCell represents a memory cell bound to a symbol in a context.
+type VariableCell struct {
+	Addr    uint64
+	Ctx     *Context
+	VarName string
+}
+
+func (c *VariableCell) Address() uint64 {
+	return c.Addr
+}
+
+func (c *VariableCell) Get() (Value, *Error) {
+	if c.Ctx == nil || c.Ctx.GetSymbolTable() == nil {
+		return nil, &Error{ErrorName: "Runtime Error", Details: "Segmentation fault: variable context not available"}
+	}
+	val := c.Ctx.GetSymbolTable().Get(c.VarName)
+	if val == nil {
+		return Null{}, nil
+	}
+	return val, nil
+}
+
+func (c *VariableCell) Set(v Value) *Error {
+	if c.Ctx == nil || c.Ctx.GetSymbolTable() == nil {
+		return &Error{ErrorName: "Runtime Error", Details: "Segmentation fault: variable context not available"}
+	}
+	c.Ctx.GetSymbolTable().Set(c.VarName, v)
+	return nil
+}
+
+// ArrayElementCell represents a cell inside an array.
+type ArrayElementCell struct {
+	Addr  uint64
+	Array *Array
+	Index int
+}
+
+func (c *ArrayElementCell) Address() uint64 {
+	return c.Addr
+}
+
+func (c *ArrayElementCell) Get() (Value, *Error) {
+	if c.Array == nil || c.Index < 0 || c.Index >= len(c.Array.Elements) {
+		return nil, &Error{ErrorName: "Runtime Error", Details: "Segmentation fault: array element out of range"}
+	}
+	return c.Array.Elements[c.Index], nil
+}
+
+func (c *ArrayElementCell) Set(v Value) *Error {
+	if c.Array == nil || c.Index < 0 || c.Index >= len(c.Array.Elements) {
+		return &Error{ErrorName: "Runtime Error", Details: "Segmentation fault: array element out of range"}
+	}
+	c.Array.Elements[c.Index] = v
+	return nil
+}
+
+var (
+	globalHeapAddress uint64 = 0x1000
+	globalVarAddress  uint64 = 0x100
+	varAddressMap            = make(map[string]uint64)
+)
+
+func NextHeapAddress() uint64 {
+	addr := globalHeapAddress
+	globalHeapAddress += 0x10
+	return addr
+}
+
+func GetOrAllocVarAddress(varName string) uint64 {
+	if addr, ok := varAddressMap[varName]; ok {
+		return addr
+	}
+	addr := globalVarAddress
+	globalVarAddress += 0x10
+	varAddressMap[varName] = addr
+	return addr
+}
+
+func ResetMemoryAddresses() {
+	globalHeapAddress = 0x1000
+	globalVarAddress = 0x100
+	varAddressMap = make(map[string]uint64)
+}
+
+// Pointer represents a pointer to memory in DAP.
+type Pointer struct {
+	Address    uint64
+	Cell       MemoryCell
+	TargetType string
+	IsNil      bool
+	Context    *Context
+	Pos_Start  *tools.Position
+	Pos_End    *tools.Position
+}
+
+func (p Pointer) Print() string {
+	if p.IsNil || p.Cell == nil {
+		return "NIL"
+	}
+	return fmt.Sprintf("0x%x", p.Address)
+}
+
+func (p Pointer) SetPos(posStart *tools.Position, posEnd *tools.Position) Value {
+	p.Pos_Start = posStart
+	p.Pos_End = posEnd
+	return p
+}
+
+func (p Pointer) SetContext(ctx *Context) Value {
+	p.Context = ctx
+	return p
+}
+
+func (p Pointer) GetContext() *Context {
+	return p.Context
+}
+
+func (p Pointer) Copy() Value {
+	return Pointer{
+		Address:    p.Address,
+		Cell:       p.Cell,
+		TargetType: p.TargetType,
+		IsNil:      p.IsNil,
+		Context:    p.Context,
+		Pos_Start:  p.Pos_Start,
+		Pos_End:    p.Pos_End,
+	}
+}
+
+func (p Pointer) IsTrue() bool {
+	return !p.IsNil
+}
+
+func (p Pointer) Set_pos(posStart *tools.Position, posEnd *tools.Position) Value {
+	return p.SetPos(posStart, posEnd)
+}
+
+func (p Pointer) Set_context(ctx *Context) Value {
+	return p.SetContext(ctx)
+}
+
+func (p Pointer) Get_context() *Context {
+	return p.GetContext()
+}
+
+func (p Pointer) Is_true() bool {
+	return p.IsTrue()
+}
+
+func (p Pointer) Equal(other Value) (Value, *Error) {
+	switch other := other.(type) {
+	case Pointer:
+		if p.IsNil && other.IsNil {
+			return Boolean{Value: true, Context: p.Context}.SetPos(p.Pos_Start, p.Pos_End), nil
+		}
+		if p.IsNil != other.IsNil {
+			return Boolean{Value: false, Context: p.Context}.SetPos(p.Pos_Start, p.Pos_End), nil
+		}
+		return Boolean{Value: p.Address == other.Address, Context: p.Context}.SetPos(p.Pos_Start, p.Pos_End), nil
+	case Null:
+		return Boolean{Value: p.IsNil, Context: p.Context}.SetPos(p.Pos_Start, p.Pos_End), nil
+	}
+	err := RTError(safePos(p.Pos_Start), safePos(p.Pos_End), "Illegal operation: cannot compare equality of pointer with given type", p.Context)
+	return nil, &err
+}
+
+func (p Pointer) NotEqual(other Value) (Value, *Error) {
+	eq, err := p.Equal(other)
+	if err != nil {
+		return nil, err
+	}
+	if b, ok := eq.(Boolean); ok {
+		return Boolean{Value: !b.Value, Context: p.Context}.SetPos(p.Pos_Start, p.Pos_End), nil
+	}
+	return Boolean{Value: false, Context: p.Context}, nil
 }
 
 // Value represents a runtime value in DAP.
@@ -175,7 +387,7 @@ type Null struct {
 	Context *Context
 }
 
-func (n Null) Print() string                                                 { return "NULL" }
+func (n Null) Print() string                                                 { return "NIL" }
 func (n Null) SetPos(posStart *tools.Position, posEnd *tools.Position) Value { return n }
 func (n Null) SetContext(ctx *Context) Value                                 { n.Context = ctx; return n }
 func (n Null) GetContext() *Context                                          { return n.Context }
@@ -187,6 +399,27 @@ func (n Null) Set_pos(posStart *tools.Position, posEnd *tools.Position) Value {
 func (n Null) Set_context(ctx *Context) Value { return n.SetContext(ctx) }
 func (n Null) Get_context() *Context          { return n.GetContext() }
 func (n Null) Is_true() bool                  { return n.IsTrue() }
+
+func (n Null) Equal(other Value) (Value, *Error) {
+	switch other := other.(type) {
+	case Null:
+		return Boolean{Value: true, Context: n.Context}, nil
+	case Pointer:
+		return Boolean{Value: other.IsNil, Context: n.Context}, nil
+	}
+	return Boolean{Value: false, Context: n.Context}, nil
+}
+
+func (n Null) NotEqual(other Value) (Value, *Error) {
+	eq, err := n.Equal(other)
+	if err != nil {
+		return nil, err
+	}
+	if b, ok := eq.(Boolean); ok {
+		return Boolean{Value: !b.Value, Context: n.Context}, nil
+	}
+	return Boolean{Value: true, Context: n.Context}, nil
+}
 
 // Boolean represents a boolean value.
 type Boolean struct {
@@ -776,6 +1009,8 @@ type BaseFunctionInterface interface {
 	PopulateArgs(argNames []string, args []Value, execCtx *Context)
 	CheckAndPopulateArgs(argNames []string, args []Value, execCtx *Context) Value
 	GetArgsName() []string
+	GetArgModifiers() []string
+	GetIsProcedure() bool
 	GetBodyNode() Expr
 	GetShouldAutoReturn() bool
 }
@@ -784,14 +1019,22 @@ type BaseFunctionInterface interface {
 type BaseFunction struct {
 	Name             string
 	ArgNames         []string
+	ArgModifiers     []string
 	BodyNode         Expr
 	ShouldAutoReturn bool
+	IsProcedure      bool
+	ReturnType       Expr
 	Pos_Start        *tools.Position
 	Pos_End          *tools.Position
 	Context          *Context
 }
 
-func (n BaseFunction) Print() string { return fmt.Sprintf("<function %s>", n.Name) }
+func (n BaseFunction) Print() string {
+	if n.IsProcedure {
+		return fmt.Sprintf("<procedure %s>", n.Name)
+	}
+	return fmt.Sprintf("<function %s>", n.Name)
+}
 func (n BaseFunction) SetPos(posStart *tools.Position, posEnd *tools.Position) Value {
 	n.Pos_Start = posStart
 	n.Pos_End = posEnd
@@ -803,8 +1046,11 @@ func (n BaseFunction) Copy() Value {
 	return BaseFunction{
 		Name:             n.Name,
 		ArgNames:         slices.Clone(n.ArgNames),
+		ArgModifiers:     slices.Clone(n.ArgModifiers),
 		BodyNode:         n.BodyNode,
 		ShouldAutoReturn: n.ShouldAutoReturn,
+		IsProcedure:      n.IsProcedure,
+		ReturnType:       n.ReturnType,
 		Pos_Start:        n.Pos_Start,
 		Pos_End:          n.Pos_End,
 		Context:          n.Context,
@@ -818,6 +1064,8 @@ func (n BaseFunction) Set_context(ctx *Context) Value { return n.SetContext(ctx)
 func (n BaseFunction) Get_context() *Context          { return n.GetContext() }
 func (n BaseFunction) Is_true() bool                  { return n.IsTrue() }
 func (n BaseFunction) GetArgsName() []string          { return n.ArgNames }
+func (n BaseFunction) GetArgModifiers() []string      { return n.ArgModifiers }
+func (n BaseFunction) GetIsProcedure() bool           { return n.IsProcedure }
 func (n BaseFunction) GetBodyNode() Expr              { return n.BodyNode }
 func (n BaseFunction) GetShouldAutoReturn() bool      { return n.ShouldAutoReturn }
 
@@ -897,7 +1145,12 @@ type Function struct {
 	BaseFunction
 }
 
-func (n Function) Print() string { return fmt.Sprintf("<function %s>", n.Name) }
+func (n Function) Print() string {
+	if n.IsProcedure {
+		return fmt.Sprintf("<procedure %s>", n.Name)
+	}
+	return fmt.Sprintf("<function %s>", n.Name)
+}
 func (n Function) SetPos(posStart *tools.Position, posEnd *tools.Position) Value {
 	n.Pos_Start = posStart
 	n.Pos_End = posEnd
@@ -909,9 +1162,12 @@ func (n Function) Copy() Value {
 	return Function{
 		BaseFunction: BaseFunction{
 			ArgNames:         slices.Clone(n.ArgNames),
+			ArgModifiers:     slices.Clone(n.ArgModifiers),
 			BodyNode:         n.BodyNode,
 			Name:             n.Name,
 			ShouldAutoReturn: n.ShouldAutoReturn,
+			IsProcedure:      n.IsProcedure,
+			ReturnType:       n.ReturnType,
 			Pos_Start:        n.Pos_Start,
 			Pos_End:          n.Pos_End,
 			Context:          n.Context,
@@ -1156,6 +1412,181 @@ var builtinDispatchTable = map[string]BuiltinHandler{
 				Value:   PrintValueInterpreter(val),
 				Context: ctx,
 			})
+		},
+	},
+	"Allocate": {
+		Args: []string{"...value"},
+		Execute: func(ctx *Context, rawArgs []Expr, posStart, posEnd *tools.Position) Value {
+			res := &RTResult{}
+			callerCtx := ctx.Parent
+			var targetType string = ""
+			var initialVal Value = Null{}
+
+			if len(rawArgs) > 0 {
+				rawArg := rawArgs[0]
+				if va, ok := rawArg.(VarAccessNode); ok {
+					varName := va.VarNameTok.Value
+					if callerCtx != nil && callerCtx.GetSymbolTable() != nil {
+						if existingVal := callerCtx.GetSymbolTable().Get(varName); existingVal != nil {
+							if pVal, ok := existingVal.(Pointer); ok && pVal.TargetType != "" {
+								targetType = pVal.TargetType
+							}
+						}
+						if targetType == "" {
+							typeVal := callerCtx.GetSymbolTable().Get("PointerTargetType " + varName)
+							if typeVal == nil {
+								typeVal = callerCtx.GetSymbolTable().Get("VariableType " + varName)
+							}
+							if s, ok := typeVal.(String); ok {
+								targetType = s.Value
+							}
+						}
+					}
+				}
+			}
+
+			if targetType != "" && callerCtx != nil && callerCtx.GetSymbolTable() != nil {
+				cleanType := strings.TrimSpace(strings.TrimPrefix(targetType, "pointer to "))
+				switch cleanType {
+				case "integer":
+					initialVal = Number{Value: 0, IsReal: false, Context: callerCtx}
+				case "real":
+					initialVal = Number{Value: 0, IsReal: true, Context: callerCtx}
+				case "string":
+					initialVal = String{Value: "", Context: callerCtx}
+				case "boolean":
+					initialVal = Boolean{Value: false, Context: callerCtx}
+				case "char":
+					initialVal = String{Value: " ", Context: callerCtx}
+				default:
+					typeDefVal := callerCtx.GetSymbolTable().Get(cleanType)
+					if typeDefVal == nil {
+						typeDefVal = callerCtx.GetSymbolTable().Get("TypeDefinition " + cleanType)
+					}
+					for typeDefVal != nil {
+						if st, ok := typeDefVal.(Type); ok {
+							if strNode, isStr := st.Definition.(StructTypeNode); isStr {
+								fields := make(map[string]Value)
+								fieldTypes := make(map[string]string)
+								for _, f := range strNode.Fields {
+									fname := f.VarName.Value
+									ftypeStr := PrintValueAST(f.ValueNode)
+									fieldTypes[fname] = ftypeStr
+									if strings.HasPrefix(ftypeStr, "pointer") || ftypeStr == "address" || ftypeStr == "Address" {
+										fields[fname] = Pointer{IsNil: true, Address: 0, TargetType: strings.TrimPrefix(ftypeStr, "pointer to "), Context: callerCtx}
+									} else if ftypeStr == "integer" || ftypeStr == "real" {
+										fields[fname] = Number{Value: 0, Context: callerCtx}
+									} else if ftypeStr == "string" {
+										fields[fname] = String{Value: "", Context: callerCtx}
+									} else if ftypeStr == "boolean" {
+										fields[fname] = Boolean{Value: false, Context: callerCtx}
+									} else {
+										if subDef := callerCtx.GetSymbolTable().Get(ftypeStr); subDef != nil {
+											if subSt, subOk := subDef.(Type); subOk {
+												if _, isSubPtr := subSt.Definition.(PointerTypeNode); isSubPtr {
+													fields[fname] = Pointer{IsNil: true, Address: 0, TargetType: ftypeStr, Context: callerCtx}
+													continue
+												}
+											}
+										}
+										fields[fname] = Null{Context: callerCtx}
+									}
+								}
+								initialVal = Struct{
+									Fields:     fields,
+									FieldTypes: fieldTypes,
+									Context:    callerCtx,
+								}
+								break
+							} else if va, isVa := st.Definition.(VarAccessNode); isVa {
+								typeDefVal = callerCtx.GetSymbolTable().Get(va.VarNameTok.Value)
+							} else if ptrNode, isPtr := st.Definition.(PointerTypeNode); isPtr {
+								if tgtVa, isTgtVa := ptrNode.TargetType.(VarAccessNode); isTgtVa {
+									typeDefVal = callerCtx.GetSymbolTable().Get(tgtVa.VarNameTok.Value)
+								} else {
+									break
+								}
+							} else {
+								break
+							}
+						} else {
+							break
+						}
+					}
+				}
+			}
+
+			cell := &HeapCell{
+				Addr: NextHeapAddress(),
+				Val:  initialVal,
+			}
+			ptr := Pointer{
+				Address:    cell.Addr,
+				Cell:       cell,
+				TargetType: targetType,
+				IsNil:      false,
+				Context:    callerCtx,
+			}
+
+			if len(rawArgs) > 0 && callerCtx != nil {
+				rawArg := rawArgs[0]
+				switch a := rawArg.(type) {
+				case VarAccessNode:
+					callerCtx.GetSymbolTable().Set(a.VarNameTok.Value, ptr)
+				}
+			}
+
+			return res.Success(ptr)
+		},
+	},
+	"Deallocate": {
+		Args: []string{"...value"},
+		Execute: func(ctx *Context, rawArgs []Expr, posStart, posEnd *tools.Position) Value {
+			res := &RTResult{}
+			callerCtx := ctx.Parent
+			vals := ctx.GetSymbolTable().Get("value")
+			var ptrVal Value
+			if list, ok := vals.(List); ok && len(list.Elements) > 0 {
+				ptrVal = list.Elements[0]
+			}
+			if ptrVal == nil && len(rawArgs) > 0 && callerCtx != nil {
+				if va, ok := rawArgs[0].(VarAccessNode); ok {
+					ptrVal = callerCtx.GetSymbolTable().Get(va.VarNameTok.Value)
+				}
+			}
+
+			ptr, ok := ptrVal.(Pointer)
+			if !ok {
+				errNya := RTError(safePos(posStart), safePos(posEnd), "Argument to deallocate must be a pointer", ctx)
+				return res.Failure(errNya)
+			}
+			if ptr.IsNil || ptr.Cell == nil {
+				errNya := RTError(safePos(posStart), safePos(posEnd), "Cannot deallocate NIL pointer or unallocated memory", ctx)
+				return res.Failure(errNya)
+			}
+
+			if hc, ok := ptr.Cell.(*HeapCell); ok {
+				if hc.Freed {
+					errNya := RTError(safePos(posStart), safePos(posEnd), "Double free: pointer has already been deallocated", ctx)
+					return res.Failure(errNya)
+				}
+				hc.Freed = true
+			}
+
+			nilPtr := Pointer{
+				Address:    0,
+				IsNil:      true,
+				TargetType: ptr.TargetType,
+				Context:    callerCtx,
+			}
+
+			if len(rawArgs) > 0 && callerCtx != nil {
+				if va, ok := rawArgs[0].(VarAccessNode); ok {
+					callerCtx.GetSymbolTable().Set(va.VarNameTok.Value, nilPtr)
+				}
+			}
+
+			return res.Success(Null{})
 		},
 	},
 }

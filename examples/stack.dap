@@ -1,0 +1,107 @@
+{{ Dynamic Stack ADT Example in DAP }}
+program StackDemo
+dictionary
+    type ElmStack : <
+        info : integer,
+        next : pointer to ElmStack
+    >
+    type AddressStack : pointer to ElmStack
+    type Stack : <
+        top : AddressStack
+    >
+
+    procedure createStack(out S : Stack)
+        S.top <- nil
+    endprocedure
+
+    function isEmpty(S : Stack) -> boolean
+        return S.top == nil
+    endfunction
+
+    procedure push(inout S : Stack, in X : integer)
+        dictionary
+            P : AddressStack
+        algorithm
+            allocate(P)
+            P->info <- X
+            P->next <- S.top
+            S.top <- P
+    endprocedure
+
+    procedure pop(inout S : Stack, out X : integer)
+        dictionary
+            P : AddressStack
+        algorithm
+            if S.top != nil then
+                P <- S.top
+                X <- P->info
+                S.top <- S.top->next
+                deallocate(P)
+            else
+                X <- -1
+            endif
+    endprocedure
+
+    function topInfo(S : Stack) -> integer
+        if S.top != nil then
+            return S.top->info
+        else
+            return -1
+        endif
+    endfunction
+
+    procedure printStack(in S : Stack)
+        dictionary
+            curr : AddressStack
+        algorithm
+            output("--- Stack Content (Top to Bottom) ---")
+            if S.top == nil then
+                output("[Empty Stack]")
+            else
+                curr <- S.top
+                while curr != nil do
+                    output(curr->info)
+                    curr <- curr->next
+                endwhile
+            endif
+    endprocedure
+
+    S : Stack
+    val : integer
+algorithm
+    createStack(S)
+    printStack(S)
+    if isEmpty(S) then
+        output("Stack is currently empty.")
+    endif
+
+    output("Pushing: 100, 200, 300")
+    push(S, 100)
+    push(S, 200)
+    push(S, 300)
+
+    printStack(S)
+
+    output("Current Top:")
+    output(topInfo(S))
+
+    pop(S, val)
+    output("Popped element:")
+    output(val)
+
+    output("New Top after pop:")
+    output(topInfo(S))
+
+    pop(S, val)
+    output("Popped element:")
+    output(val)
+
+    pop(S, val)
+    output("Popped element:")
+    output(val)
+
+    printStack(S)
+    if isEmpty(S) then
+        output("Stack is now empty.")
+    endif
+endprogram

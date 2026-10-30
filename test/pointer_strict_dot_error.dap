@@ -1,0 +1,9 @@
+program StrictDotError
+dictionary
+    type Elm : < info : integer >
+    type Addr : pointer to Elm
+    P : Addr
+algorithm
+    allocate(P)
+    P.info <- 10
+endprogram

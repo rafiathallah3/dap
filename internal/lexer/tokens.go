@@ -102,65 +102,103 @@ const (
 	DEPEND
 	ON
 	ENDDEPENDON
+	POINTER
+	NIL
+	PROCEDURE
+	ENDPROCEDURE
+	ENDFUNCTION
+	IN
+	OUT
+	INOUT
+	ALLOCATE
+	DEALLOCATE
 )
 
 // ReservedKeywords nyimpen mapping keyword bahasa DAP ke TokenKind-nya masing-masing.
 var ReservedKeywords = map[string]TokenKind{
-	"var":         VAR,
-	"newline":     NEWLINE,
-	"const":       CONST,
-	"constant":    CONST,
-	"program":     PROGRAM,
-	"endprogram":  ENDPROGRAM,
-	"dictionary":  DICTIONARY,
-	"kamus":       DICTIONARY,
-	"algorithm":   ALGORITHM,
-	"algoritma":   ALGORITHM,
-	"new":         NEW,
-	"repeat":      REPEAT,
-	"until":       UNTIL,
-	"function":    FUNCTION,
-	"if":          IF,
-	"then":        THEN,
-	"elif":        ELIF,
-	"else":        ELSE,
-	"return":      RETURN,
-	"continue":    CONTINUE,
-	"break":       BREAK,
-	"foreach":     FOREACH,
-	"while":       WHILE,
-	"for":         FOR,
-	"to":          TO,
-	"step":        STEP,
-	"do":          DO,
-	"end":         END,
-	"endwhile":    ENDWHILE,
-	"endfor":      ENDFOR,
-	"endif":       ENDIF,
-	"integer":     INTEGER,
-	"real":        REAL,
-	"string":      STRINGTYPE,
-	"array":       ARRAY,
-	"of":          OF,
-	"type":        TYPE,
-	"div":         DIV,
-	"DIV":         DIV,
-	"mod":         PERCENT,
-	"MOD":         PERCENT,
-	"and":         AND,
-	"AND":         AND,
-	"or":          OR,
-	"OR":          OR,
-	"not":         NOT,
-	"NOT":         NOT,
-	"downto":      DOWNTO,
-	"DOWNTO":      DOWNTO,
-	"depend":      DEPEND,
-	"DEPEND":      DEPEND,
-	"on":          ON,
-	"ON":          ON,
-	"enddependon": ENDDEPENDON,
-	"ENDDEPENDON": ENDDEPENDON,
+	"var":          VAR,
+	"newline":      NEWLINE,
+	"const":        CONST,
+	"constant":     CONST,
+	"program":      PROGRAM,
+	"endprogram":   ENDPROGRAM,
+	"dictionary":   DICTIONARY,
+	"kamus":        DICTIONARY,
+	"algorithm":    ALGORITHM,
+	"algoritma":    ALGORITHM,
+	"new":          NEW,
+	"repeat":       REPEAT,
+	"until":        UNTIL,
+	"function":     FUNCTION,
+	"if":           IF,
+	"then":         THEN,
+	"elif":         ELIF,
+	"else":         ELSE,
+	"return":       RETURN,
+	"continue":     CONTINUE,
+	"break":        BREAK,
+	"foreach":      FOREACH,
+	"while":        WHILE,
+	"for":          FOR,
+	"to":           TO,
+	"step":         STEP,
+	"do":           DO,
+	"end":          END,
+	"endwhile":     ENDWHILE,
+	"endfor":       ENDFOR,
+	"endif":        ENDIF,
+	"integer":      INTEGER,
+	"real":         REAL,
+	"string":       STRINGTYPE,
+	"array":        ARRAY,
+	"of":           OF,
+	"type":         TYPE,
+	"div":          DIV,
+	"DIV":          DIV,
+	"mod":          PERCENT,
+	"MOD":          PERCENT,
+	"and":          AND,
+	"AND":          AND,
+	"or":           OR,
+	"OR":           OR,
+	"not":          NOT,
+	"NOT":          NOT,
+	"downto":       DOWNTO,
+	"DOWNTO":       DOWNTO,
+	"depend":       DEPEND,
+	"DEPEND":       DEPEND,
+	"on":           ON,
+	"ON":           ON,
+	"enddependon":  ENDDEPENDON,
+	"ENDDEPENDON":  ENDDEPENDON,
+	"pointer":      POINTER,
+	"POINTER":      POINTER,
+	"nil":          NIL,
+	"NIL":          NIL,
+	"procedure":    PROCEDURE,
+	"PROCEDURE":    PROCEDURE,
+	"prosedur":     PROCEDURE,
+	"PROSEDUR":     PROCEDURE,
+	"endprocedure": ENDPROCEDURE,
+	"ENDPROCEDURE": ENDPROCEDURE,
+	"endprosedur":  ENDPROCEDURE,
+	"ENDPROSEDUR":  ENDPROCEDURE,
+	"endfunction":  ENDFUNCTION,
+	"ENDFUNCTION":  ENDFUNCTION,
+	"in":           IN,
+	"IN":           IN,
+	"out":          OUT,
+	"OUT":          OUT,
+	"inout":        INOUT,
+	"INOUT":        INOUT,
+	"allocate":     ALLOCATE,
+	"ALLOCATE":     ALLOCATE,
+	"alokasi":      ALLOCATE,
+	"ALOKASI":      ALLOCATE,
+	"deallocate":   DEALLOCATE,
+	"DEALLOCATE":   DEALLOCATE,
+	"dealokasi":    DEALLOCATE,
+	"DEALOKASI":    DEALLOCATE,
 }
 
 // reserved_lu disimpen biar tetep backward compatible.
@@ -400,6 +438,26 @@ func TokenKindString(kind TokenKind) string {
 		return "ON"
 	case ENDDEPENDON:
 		return "ENDDEPENDON"
+	case POINTER:
+		return "POINTER"
+	case NIL:
+		return "NIL"
+	case PROCEDURE:
+		return "PROCEDURE"
+	case ENDPROCEDURE:
+		return "ENDPROCEDURE"
+	case ENDFUNCTION:
+		return "ENDFUNCTION"
+	case IN:
+		return "IN"
+	case OUT:
+		return "OUT"
+	case INOUT:
+		return "INOUT"
+	case ALLOCATE:
+		return "ALLOCATE"
+	case DEALLOCATE:
+		return "DEALLOCATE"
 	default:
 		return "UNKNOWN"
 	}

@@ -1,0 +1,134 @@
+program MultiLinkedListTest
+dictionary
+    type ElmChild : <
+        name : string,
+        nextChild : pointer to ElmChild
+    >
+    type AddressChild : pointer to ElmChild
+
+    type ElmParent : <
+        name : string,
+        firstChild : AddressChild,
+        nextParent : pointer to ElmParent
+    >
+    type AddressParent : pointer to ElmParent
+
+    type MultiList : <
+        firstParent : AddressParent
+    >
+
+    procedure createMultiList(out M : MultiList)
+        M.firstParent <- nil
+    endprocedure
+
+    procedure alokasiParent(out P : AddressParent, in name : string)
+        allocate(P)
+        P->name <- name
+        P->firstChild <- nil
+        P->nextParent <- nil
+    endprocedure
+
+    procedure alokasiChild(out C : AddressChild, in name : string)
+        allocate(C)
+        C->name <- name
+        C->nextChild <- nil
+    endprocedure
+
+    procedure insertParent(inout M : MultiList, in P : AddressParent)
+        dictionary
+            last : AddressParent
+        algorithm
+            if M.firstParent == nil then
+                M.firstParent <- P
+            else
+                last <- M.firstParent
+                while last->nextParent != nil do
+                    last <- last->nextParent
+                endwhile
+                last->nextParent <- P
+            endif
+    endprocedure
+
+    procedure insertChild(inout P : AddressParent, in C : AddressChild)
+        dictionary
+            last : AddressChild
+        algorithm
+            if P->firstChild == nil then
+                P->firstChild <- C
+            else
+                last <- P->firstChild
+                while last->nextChild != nil do
+                    last <- last->nextChild
+                endwhile
+                last->nextChild <- C
+            endif
+    endprocedure
+
+    function findParent(M : MultiList, name : string) -> AddressParent
+        dictionary
+            curr : AddressParent
+        algorithm
+            curr <- M.firstParent
+            while curr != nil do
+                if curr->name == name then
+                    return curr
+                endif
+                curr <- curr->nextParent
+            endwhile
+            return nil
+    endfunction
+
+    procedure printMultiList(in M : MultiList)
+        dictionary
+            pCurr : AddressParent
+            cCurr : AddressChild
+        algorithm
+            if M.firstParent == nil then
+                output("EMPTY MULTI-LIST")
+            else
+                pCurr <- M.firstParent
+                while pCurr != nil do
+                    output("PARENT: " + pCurr->name)
+                    cCurr <- pCurr->firstChild
+                    if cCurr == nil then
+                        output("  NO CHILDREN")
+                    else
+                        while cCurr != nil do
+                            output("  CHILD: " + cCurr->name)
+                            cCurr <- cCurr->nextChild
+                        endwhile
+                    endif
+                    pCurr <- pCurr->nextParent
+                endwhile
+            endif
+    endprocedure
+
+    M : MultiList
+    P, foundP : AddressParent
+    C : AddressChild
+algorithm
+    createMultiList(M)
+    printMultiList(M)
+
+    alokasiParent(P, "Engineering")
+    insertParent(M, P)
+
+    alokasiParent(P, "Design")
+    insertParent(M, P)
+
+    foundP <- findParent(M, "Engineering")
+    if foundP != nil then
+        alokasiChild(C, "Alice")
+        insertChild(foundP, C)
+        alokasiChild(C, "Bob")
+        insertChild(foundP, C)
+    endif
+
+    foundP <- findParent(M, "Design")
+    if foundP != nil then
+        alokasiChild(C, "Charlie")
+        insertChild(foundP, C)
+    endif
+
+    printMultiList(M)
+endprogram

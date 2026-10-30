@@ -73,14 +73,32 @@ Logical operators combine boolean expressions:
 
 ---
 
-## 6. Operator Precedence
+## 6. Pointer & Memory Operators
+
+DAP provides dedicated operators for working directly with memory references, pointers, and heap-allocated records:
+
+| Operator | Name | Syntax | Description | Example |
+| :--- | :--- | :--- | :--- | :--- |
+| `->` | Pointer Member Access | `ptr->field` | Accesses or mutates a record field through a pointer | `node->info <- 10` |
+| `*` | Dereference | `*ptr` | Accesses or mutates the value stored at the referenced address | `val <- *ptr` or `*ptr <- 99` |
+| `&` | Address-Of | `&var` | Obtains the pointer memory address of an existing variable | `ptr <- &x` |
+
+> [!IMPORTANT]
+> **Strict Pointer vs. Value Semantics**:
+> - Use dot (`.`) exclusively for non-pointer record instances (e.g. `L.first`).
+> - Use arrow (`->`) exclusively for pointer record references (e.g. `P->info`).
+> - Attempting to use `.` on a pointer or `->` on a plain struct will result in a runtime error.
+
+---
+
+## 7. Operator Precedence
 
 From highest precedence to lowest:
 
 1. Parentheses: `( ... )`
-2. Member / Array access: `.`, `[ ]`
+2. Member / Array access / Pointer arrow: `.`, `[ ]`, `->`
 3. Exponentiation: `**`, `^`
-4. Unary operators: `-`, `!`, `not`, `~` (Bitwise NOT)
+4. Unary operators: `-`, `!`, `not`, `~` (Bitwise NOT), `*` (dereference), `&` (address-of)
 5. Multiplicative: `*`, `/`, `div`, `%`
 6. Additive: `+`, `-`
 7. Bitwise Shifts: `<<`, `>>`

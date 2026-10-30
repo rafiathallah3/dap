@@ -81,7 +81,7 @@ endprogram
 
 ## 3. Fibonacci Sequence Generator
 
-Computes the first $N$ Fibonacci numbers:
+Computes the first N Fibonacci numbers:
 
 ```javascript
 program FibonacciSeries

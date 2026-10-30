@@ -1,26 +1,26 @@
 # Functions & Subroutines
 
-Functions in DAP allow you to structure reusable logic with parameter passing and return values.
+DAP provides robust subroutine mechanisms divided into **Functions** (which compute and return a value) and **Procedures** (which perform actions and support explicit parameter directionality).
 
 ---
 
 ## 1. Multi-line Function Definition
 
-Define multi-line functions with `function <name>(args) ... end`:
+Define multi-line functions with `function <name>(args) ... endfunction` (or `end`):
 
 ```javascript
 program FunctionExample
 dictionary
     a, b, maxVal : integer
 
-    {{ Function definition }}
-    function findMax(x, y)
+    {{ Function definition with typed parameters and return type }}
+    function findMax(x : integer, y : integer) -> integer
         if x > y then
             return x
         else
             return y
         endif
-    end
+    endfunction
 algorithm
     a <- 42
     b <- 99
@@ -29,9 +29,55 @@ algorithm
 endprogram
 ```
 
+Functions can declare their return type using either `-> Type` (e.g., `-> integer`) or `: Type` (e.g., `: integer`).
+
 ---
 
-## 2. Inline Arrow Functions
+## 2. Procedures & Parameter Modes (`in`, `out`, `inout`)
+
+Procedures (`procedure ... endprocedure`) are subroutines that execute statements without a direct return expression. Instead, they interact with caller arguments using explicit parameter directions:
+
+| Mode | Semantics | Description |
+| :--- | :--- | :--- |
+| `in` | Pass-by-value | Input parameter (default). Any modifications inside the procedure remain local and do not affect the caller. |
+| `out` | Output return | Output parameter. When the procedure finishes, the final local value is written back into the caller's variable. |
+| `inout` | Pass-by-reference | Input/Output parameter. The caller's variable is received, read, mutated, and reflected back upon procedure completion. |
+
+### Procedure Syntax & Example
+```javascript
+program ProcedureDemo
+dictionary
+    x, y : integer
+
+    procedure swap(inout a : integer, inout b : integer)
+        dictionary
+            temp : integer
+        algorithm
+            temp <- a
+            a <- b
+            b <- temp
+    endprocedure
+
+    procedure calculate(in baseVal : integer, out doubled : integer)
+        doubled <- baseVal * 2
+    endprocedure
+algorithm
+    x <- 10
+    y <- 20
+    swap(x, y)
+    print "After swap: x=", x, ", y=", y {{ x=20, y=10 }}
+
+    calculate(x, y)
+    print "After calculate: y=", y       {{ y=40 }}
+endprogram
+```
+
+> [!TIP]
+> Procedures are the standard paradigm used across all DAP Abstract Data Types (ADTs) for routines such as `createList`, `insertFirst`, `deleteLast`, `push`, and `pop`.
+
+---
+
+## 3. Inline Arrow Functions
 
 For concise mathematical expressions or transformations, use the arrow `->` syntax:
 
@@ -55,7 +101,7 @@ endprogram
 
 ---
 
-## 3. Control Flow Statements in Functions & Loops
+## 4. Control Flow Statements in Functions & Loops
 
 DAP supports standard subroutine and loop control keywords:
 

@@ -54,11 +54,11 @@ const (
 	OP_LOOP          // Unconditional backward jump [arg: backward_offset]
 
 	// Composite Structures
-	OP_ARRAY_MAKE  // Create array with bounds [arg: count]
-	OP_ARRAY_GET   // Index array access
-	OP_ARRAY_SET   // Store array index
-	OP_STRUCT_GET  // Get struct field [arg: field_name_index]
-	OP_STRUCT_SET  // Set struct field [arg: field_name_index]
+	OP_ARRAY_MAKE // Create array with bounds [arg: count]
+	OP_ARRAY_GET  // Index array access
+	OP_ARRAY_SET  // Store array index
+	OP_STRUCT_GET // Get struct field [arg: field_name_index]
+	OP_STRUCT_SET // Set struct field [arg: field_name_index]
 
 	// Subroutines & I/O
 	OP_CALL   // Call function [arg: arg_count]

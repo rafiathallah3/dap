@@ -189,6 +189,87 @@ func (p *parser) parseType() common.Expr {
 		})
 	}
 
+	if p.currentToken().Kind == lexer.POINTER {
+		posStart := p.currentToken().PosStart.Copy()
+		res.RegisterAdvancement()
+		p.advance()
+
+		if p.currentToken().Kind != lexer.TO {
+			errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.currentToken().PosEnd), "Expected 'to' after 'pointer'")
+			return res.Failure(&errorNya)
+		}
+
+		res.RegisterAdvancement()
+		p.advance()
+
+		targetType := res.Register(p.parseType())
+		if res.Error != nil {
+			return res
+		}
+
+		return res.Success(common.PointerTypeNode{
+			TargetType: targetType,
+			Pos_Start:  posStart,
+			Pos_End:    targetType.GetPosEnd(),
+		})
+	}
+
+	if p.currentToken().Kind == lexer.LESS {
+		posStart := p.currentToken().PosStart.Copy()
+		res.RegisterAdvancement()
+		p.advance()
+
+		var fields []common.VarAssignNode
+		for p.currentToken().Kind != lexer.GREATER {
+			if p.currentToken().Kind == lexer.NEWLINE {
+				res.RegisterAdvancement()
+				p.advance()
+				continue
+			}
+
+			if p.currentToken().Kind != lexer.IDENTIFIER {
+				errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.currentToken().PosEnd), "Expected field name in struct")
+				return res.Failure(&errorNya)
+			}
+			fieldName := p.currentToken()
+			res.RegisterAdvancement()
+			p.advance()
+
+			if p.currentToken().Kind != lexer.COLON {
+				errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.currentToken().PosEnd), "Expected ':' after field name")
+				return res.Failure(&errorNya)
+			}
+			res.RegisterAdvancement()
+			p.advance()
+
+			fieldType := res.Register(p.parseType())
+			if res.Error != nil {
+				return res
+			}
+
+			fields = append(fields, common.VarAssignNode{
+				VarName:   fieldName,
+				ValueNode: fieldType,
+				Pos_Start: fieldName.PosStart,
+				Pos_end:   fieldType.GetPosEnd(),
+			})
+
+			if p.currentToken().Kind == lexer.COMMA {
+				res.RegisterAdvancement()
+				p.advance()
+			}
+		}
+		posEnd := p.currentToken().PosEnd.Copy()
+		res.RegisterAdvancement()
+		p.advance()
+
+		return res.Success(common.StructTypeNode{
+			Fields:    fields,
+			Pos_Start: posStart,
+			Pos_End:   posEnd,
+		})
+	}
+
 	if p.currentToken().Kind == lexer.INTEGER || p.currentToken().Kind == lexer.REAL || p.currentToken().Kind == lexer.STRINGTYPE || p.currentToken().Kind == lexer.IDENTIFIER {
 		tok := p.currentToken()
 		res.RegisterAdvancement()
@@ -196,7 +277,7 @@ func (p *parser) parseType() common.Expr {
 		return res.Success(common.VarAccessNode{VarNameTok: tok, Pos_Start: tok.PosStart, Pos_end: tok.PosEnd})
 	}
 
-	errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.currentToken().PosEnd), "Expected type (integer, real, string, or array)")
+	errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.currentToken().PosEnd), "Expected type (integer, real, string, array, or pointer to <type>)")
 	return res.Failure(&errorNya)
 }
 
@@ -378,7 +459,7 @@ func (p *parser) parseDictionary() common.Expr {
 				errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected ':' or '<'")
 				return res.Failure(&errorNya)
 			}
-		} else if p.currentToken().Kind == lexer.FUNCTION {
+		} else if p.currentToken().Kind == lexer.FUNCTION || p.currentToken().Kind == lexer.PROCEDURE {
 			funcNode := res.Register(p.parseFunctionDef())
 			if res.Error != nil {
 				return res
@@ -1072,17 +1153,18 @@ func (p *parser) parseRepeat() common.Expr {
 
 func (p *parser) parseFunctionDef() common.Expr {
 	res := &common.ParseResult{}
-
-	if p.currentToken().Kind != lexer.FUNCTION {
-		errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected 'function'")
+	isProcedure := p.currentToken().Kind == lexer.PROCEDURE
+	if !isProcedure && p.currentToken().Kind != lexer.FUNCTION {
+		errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected 'function' or 'procedure'")
 		return res.Failure(&errorNya)
 	}
 
+	funcPosStart := p.currentToken().PosStart.Copy()
 	res.RegisterAdvancement()
 	p.advance()
 
 	var varNameTok *lexer.Token
-	if p.currentToken().Kind == lexer.IDENTIFIER {
+	if p.currentToken().Kind == lexer.IDENTIFIER || p.currentToken().Kind == lexer.ALLOCATE || p.currentToken().Kind == lexer.DEALLOCATE {
 		tok := p.currentToken()
 		varNameTok = &tok
 		res.RegisterAdvancement()
@@ -1098,33 +1180,92 @@ func (p *parser) parseFunctionDef() common.Expr {
 	p.advance()
 
 	argNameToks := make([]lexer.Token, 0)
+	argModifiers := make([]string, 0)
+	argTypes := make([]common.Expr, 0)
 
-	if p.currentToken().Kind == lexer.IDENTIFIER {
-		argNameToks = append(argNameToks, p.currentToken())
+	for p.currentToken().Kind != lexer.CLOSE_PAREN {
+		modifier := ""
+		if p.currentToken().Kind == lexer.IN {
+			res.RegisterAdvancement()
+			p.advance()
+			if p.currentToken().Kind == lexer.SLASH {
+				res.RegisterAdvancement()
+				p.advance()
+				if p.currentToken().Kind == lexer.OUT {
+					res.RegisterAdvancement()
+					p.advance()
+					modifier = "inout"
+				} else {
+					modifier = "in"
+				}
+			} else {
+				modifier = "in"
+			}
+		} else if p.currentToken().Kind == lexer.OUT {
+			res.RegisterAdvancement()
+			p.advance()
+			modifier = "out"
+		} else if p.currentToken().Kind == lexer.INOUT {
+			res.RegisterAdvancement()
+			p.advance()
+			modifier = "inout"
+		}
+
+		if p.currentToken().Kind != lexer.IDENTIFIER {
+			errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected parameter name")
+			return res.Failure(&errorNya)
+		}
+		paramGroup := []lexer.Token{p.currentToken()}
 		res.RegisterAdvancement()
 		p.advance()
 
 		for p.currentToken().Kind == lexer.COMMA {
+			if p.tokIndex+1 < len(p.tokens) {
+				nextTok := p.tokens[p.tokIndex+1]
+				if nextTok.Kind == lexer.IN || nextTok.Kind == lexer.OUT || nextTok.Kind == lexer.INOUT {
+					break
+				}
+			}
+
 			res.RegisterAdvancement()
 			p.advance()
 
 			if p.currentToken().Kind != lexer.IDENTIFIER {
-				errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected identifier")
+				errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected parameter name")
 				return res.Failure(&errorNya)
 			}
 
-			argNameToks = append(argNameToks, p.currentToken())
+			paramGroup = append(paramGroup, p.currentToken())
 			res.RegisterAdvancement()
 			p.advance()
+
+			if p.currentToken().Kind == lexer.COLON {
+				break
+			}
 		}
 
-		if p.currentToken().Kind != lexer.CLOSE_PAREN {
-			errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected ')' or ','")
-			return res.Failure(&errorNya)
+		var groupType common.Expr
+		if p.currentToken().Kind == lexer.COLON {
+			res.RegisterAdvancement()
+			p.advance()
+
+			groupType = res.Register(p.parseType())
+			if res.Error != nil {
+				return res
+			}
 		}
-	} else {
-		if p.currentToken().Kind != lexer.CLOSE_PAREN {
-			errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected ')' or identifier")
+
+		for _, pt := range paramGroup {
+			argNameToks = append(argNameToks, pt)
+			argModifiers = append(argModifiers, modifier)
+			argTypes = append(argTypes, groupType)
+		}
+
+		if p.currentToken().Kind == lexer.COMMA {
+			res.RegisterAdvancement()
+			p.advance()
+		} else if p.currentToken().Kind != lexer.CLOSE_PAREN {
+			errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected ')' or ','")
 			return res.Failure(&errorNya)
 		}
 	}
@@ -1132,31 +1273,104 @@ func (p *parser) parseFunctionDef() common.Expr {
 	res.RegisterAdvancement()
 	p.advance()
 
-	if p.currentToken().Kind == lexer.RIGHT_ARROW {
+	var posStart *tools.Position = funcPosStart
+	if varNameTok != nil {
+		posStart = varNameTok.PosStart
+	}
+
+	if isProcedure {
+		if p.currentToken().Kind != lexer.NEWLINE {
+			errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected newline after procedure header")
+			return res.Failure(&errorNya)
+		}
 		res.RegisterAdvancement()
 		p.advance()
 
-		nodeToReturn := res.Register(p.expr())
+		body := res.Register(p.statements())
 		if res.Error != nil {
 			return res
 		}
 
-		var posStart *tools.Position
-		if varNameTok != nil {
-			posStart = varNameTok.PosStart
+		if p.currentToken().Kind != lexer.END && p.currentToken().Kind != lexer.ENDPROCEDURE && p.currentToken().Kind != lexer.ENDIF {
+			errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected 'end' or 'endprocedure' to close the procedure body")
+			return res.Failure(&errorNya)
 		}
-		funcNode := common.FuncNode{
-			VarNameTok:       varNameTok,
-			ArgNameToks:      argNameToks,
-			BodyNode:         nodeToReturn,
-			ShouldAutoReturn: true,
-			Pos_Start:        posStart,
-			Pos_end:          nodeToReturn.GetPosEnd(),
-		}
-		funcNode.Pos_Start = funcNode.GetPosStart()
-		funcNode.Pos_end = funcNode.GetPosEnd()
+		res.RegisterAdvancement()
+		p.advance()
 
-		return res.Success(funcNode)
+		return res.Success(common.FuncNode{
+			VarNameTok:   varNameTok,
+			ArgNameToks:  argNameToks,
+			ArgModifiers: argModifiers,
+			ArgTypes:     argTypes,
+			IsProcedure:  true,
+			BodyNode:     body,
+			Pos_Start:    posStart,
+			Pos_end:      body.GetPosEnd(),
+		})
+	}
+
+	var returnType common.Expr
+	if p.currentToken().Kind == lexer.COLON {
+		res.RegisterAdvancement()
+		p.advance()
+
+		returnType = res.Register(p.parseType())
+		if res.Error != nil {
+			return res
+		}
+	} else if p.currentToken().Kind == lexer.RIGHT_ARROW {
+		isBlock := false
+		lookaheadCount := 1
+		depth := 0
+		for p.tokIndex+lookaheadCount < len(p.tokens) {
+			tok := p.tokens[p.tokIndex+lookaheadCount]
+			if tok.Kind == lexer.FUNCTION || tok.Kind == lexer.PROCEDURE {
+				depth++
+			} else if tok.Kind == lexer.END || tok.Kind == lexer.ENDFUNCTION || tok.Kind == lexer.ENDPROCEDURE {
+				if depth == 0 {
+					isBlock = true
+					break
+				}
+				depth--
+			} else if tok.Kind == lexer.ENDPROGRAM || tok.Kind == lexer.EOF {
+				break
+			}
+			lookaheadCount++
+		}
+
+		if isBlock {
+			res.RegisterAdvancement()
+			p.advance()
+
+			returnType = res.Register(p.parseType())
+			if res.Error != nil {
+				return res
+			}
+		} else {
+			res.RegisterAdvancement()
+			p.advance()
+
+			nodeToReturn := res.Register(p.expr())
+			if res.Error != nil {
+				return res
+			}
+
+			funcNode := common.FuncNode{
+				VarNameTok:       varNameTok,
+				ArgNameToks:      argNameToks,
+				ArgModifiers:     argModifiers,
+				ArgTypes:         argTypes,
+				BodyNode:         nodeToReturn,
+				ShouldAutoReturn: true,
+				Pos_Start:        posStart,
+				Pos_end:          nodeToReturn.GetPosEnd(),
+			}
+			funcNode.Pos_Start = funcNode.GetPosStart()
+			funcNode.Pos_end = funcNode.GetPosEnd()
+
+			return res.Success(funcNode)
+		}
 	}
 
 	if p.currentToken().Kind != lexer.NEWLINE {
@@ -1172,25 +1386,23 @@ func (p *parser) parseFunctionDef() common.Expr {
 		return res
 	}
 
-	if p.currentToken().Kind != lexer.END && p.currentToken().Kind != lexer.ENDIF {
-		errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected 'end' to close the function body")
+	if p.currentToken().Kind != lexer.END && p.currentToken().Kind != lexer.ENDFUNCTION && p.currentToken().Kind != lexer.ENDIF {
+		errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.advance().PosEnd), "Expected 'end' or 'endfunction' to close the function body")
 		return res.Failure(&errorNya)
 	}
 
 	res.RegisterAdvancement()
 	p.advance()
 
-	var posStart *tools.Position
-	if varNameTok != nil {
-		posStart = varNameTok.PosStart
-	}
 	return res.Success(common.FuncNode{
-		VarNameTok:       varNameTok,
-		ArgNameToks:      argNameToks,
-		BodyNode:         body,
-		ShouldAutoReturn: false,
-		Pos_Start:        posStart,
-		Pos_end:          body.GetPosEnd(),
+		VarNameTok:   varNameTok,
+		ArgNameToks:  argNameToks,
+		ArgModifiers: argModifiers,
+		ArgTypes:     argTypes,
+		ReturnType:   returnType,
+		BodyNode:     body,
+		Pos_Start:    posStart,
+		Pos_end:      body.GetPosEnd(),
 	})
 }
 
@@ -1217,11 +1429,16 @@ func (p *parser) atom() common.Expr {
 			Pos_Start: tok.PosStart,
 			Pos_End:   tok.PosEnd,
 		})
-	case lexer.IDENTIFIER:
+	case lexer.IDENTIFIER, lexer.ALLOCATE, lexer.DEALLOCATE:
 		res.RegisterAdvancement()
 		p.advance()
 
 		return res.Success(common.VarAccessNode{VarNameTok: tok, Pos_Start: tok.PosStart, Pos_end: tok.PosEnd})
+	case lexer.NIL:
+		res.RegisterAdvancement()
+		p.advance()
+
+		return res.Success(common.NullNode{Token: tok, Pos_Start: tok.PosStart, Pos_End: tok.PosEnd})
 	case lexer.OPEN_PAREN:
 		res.RegisterAdvancement()
 		p.advance()
@@ -1278,7 +1495,7 @@ func (p *parser) atom() common.Expr {
 		}
 
 		return res.Success(dependExpr)
-	case lexer.FUNCTION:
+	case lexer.FUNCTION, lexer.PROCEDURE:
 		functionDef := res.Register(p.parseFunctionDef())
 		if res.Error != nil {
 			return res
@@ -1298,7 +1515,7 @@ func (p *parser) call() common.Expr {
 		return res
 	}
 
-	for p.currentToken().Kind == lexer.OPEN_PAREN || p.currentToken().Kind == lexer.OPEN_BRACKET || p.currentToken().Kind == lexer.DOT || tools.IsBuiltinFunction(atom.Print()) {
+	for p.currentToken().Kind == lexer.OPEN_PAREN || p.currentToken().Kind == lexer.OPEN_BRACKET || p.currentToken().Kind == lexer.DOT || p.currentToken().Kind == lexer.RIGHT_ARROW || tools.IsBuiltinFunction(atom.Print()) {
 		if p.currentToken().Kind == lexer.OPEN_PAREN || tools.IsBuiltinFunction(atom.Print()) {
 			var argNodes []common.Expr
 			if p.currentToken().Kind == lexer.OPEN_PAREN {
@@ -1397,6 +1614,24 @@ func (p *parser) call() common.Expr {
 				Pos_Start: atom.GetPosStart(),
 				Pos_End:   memberTok.PosEnd.Copy(),
 			}
+		} else if p.currentToken().Kind == lexer.RIGHT_ARROW {
+			res.RegisterAdvancement()
+			p.advance()
+
+			if p.currentToken().Kind != lexer.IDENTIFIER {
+				errorNya := common.InvalidSyntax(safePos(p.currentToken().PosStart), safePos(p.currentToken().PosEnd), "Expected field name after '->'")
+				return res.Failure(&errorNya)
+			}
+			memberTok := p.currentToken()
+			res.RegisterAdvancement()
+			p.advance()
+
+			atom = common.PointerMemberAccessNode{
+				Object:    atom,
+				MemberTok: memberTok,
+				Pos_Start: atom.GetPosStart(),
+				Pos_End:   memberTok.PosEnd.Copy(),
+			}
 		}
 	}
 	return res.Success(atom)
@@ -1410,10 +1645,40 @@ func (p *parser) factor() common.Expr {
 	res := &common.ParseResult{}
 	tok := p.currentToken()
 
+	if tok.Kind == lexer.STAR {
+		res.RegisterAdvancement()
+		p.advance()
+		subFactor := res.Register(p.factor())
+		if res.Error != nil {
+			return res
+		}
+
+		return res.Success(common.DerefNode{
+			PointerExpr: subFactor,
+			Pos_Start:   tok.PosStart,
+			Pos_End:     subFactor.GetPosEnd(),
+		})
+	}
+
+	if tok.Kind == lexer.BIT_AND {
+		res.RegisterAdvancement()
+		p.advance()
+		subFactor := res.Register(p.factor())
+		if res.Error != nil {
+			return res
+		}
+
+		return res.Success(common.AddressOfNode{
+			TargetExpr: subFactor,
+			Pos_Start:  tok.PosStart,
+			Pos_End:    subFactor.GetPosEnd(),
+		})
+	}
+
 	if tok.Kind == lexer.PLUS || tok.Kind == lexer.DASH || tok.Kind == lexer.BIT_NOT {
 		res.RegisterAdvancement()
 		p.advance()
-		factor := res.Register(p.factor())
+		subFactor := res.Register(p.factor())
 
 		if res.Error != nil {
 			return res
@@ -1421,9 +1686,9 @@ func (p *parser) factor() common.Expr {
 
 		return res.Success(common.UnaryOpNode{
 			Operator:  tok,
-			Node:      factor,
+			Node:      subFactor,
 			Pos_Start: tok.PosStart,
-			Pos_End:   factor.GetPosEnd(),
+			Pos_End:   subFactor.GetPosEnd(),
 		})
 	}
 
@@ -1502,6 +1767,8 @@ func (p *parser) statements() common.Expr {
 			kind == lexer.ENDWHILE ||
 			kind == lexer.ENDFOR ||
 			kind == lexer.END ||
+			kind == lexer.ENDPROCEDURE ||
+			kind == lexer.ENDFUNCTION ||
 			kind == lexer.UNTIL ||
 			kind == lexer.ELSE ||
 			kind == lexer.ELIF
@@ -1611,6 +1878,13 @@ func (p *parser) statement() common.Expr {
 		p.advance()
 
 		return res.Success(common.NullNode{})
+	case lexer.PROCEDURE:
+		expr := res.Register(p.parseFunctionDef())
+		if res.Error != nil {
+			return res
+		}
+
+		return res.Success(expr)
 	}
 
 	expr := res.Register(p.expr())
@@ -1625,42 +1899,61 @@ func (p *parser) statement() common.Expr {
 func (p *parser) expr() common.Expr {
 	res := &common.ParseResult{}
 
-	isLeftArrow := false
-	if p.currentToken().Kind == lexer.IDENTIFIER {
-		var lookahead lexer.Token
+	isAssignment := false
+	curKind := p.currentToken().Kind
+	if curKind == lexer.IDENTIFIER || curKind == lexer.STAR || curKind == lexer.OPEN_PAREN {
 		lookaheadCount := 0
 		bracketLevel := 0
+		parenLevel := 0
 
 		for {
-			lookahead = p.tokens[p.tokIndex+lookaheadCount]
+			if p.tokIndex+lookaheadCount >= len(p.tokens) {
+				break
+			}
+			lookahead := p.tokens[p.tokIndex+lookaheadCount]
 			if lookahead.Kind == lexer.OPEN_BRACKET {
 				bracketLevel++
 			} else if lookahead.Kind == lexer.CLOSE_BRACKET {
 				bracketLevel--
+			} else if lookahead.Kind == lexer.OPEN_PAREN {
+				parenLevel++
+			} else if lookahead.Kind == lexer.CLOSE_PAREN {
+				parenLevel--
 			}
 
-			if bracketLevel < 0 {
+			if bracketLevel < 0 || parenLevel < 0 {
 				break
 			}
 
-			if bracketLevel == 0 && (lookahead.Kind == lexer.ASSIGNMENT || lookahead.Kind == lexer.LEFT_ARROW) {
-				isLeftArrow = true
+			if bracketLevel == 0 && parenLevel == 0 && (lookahead.Kind == lexer.ASSIGNMENT || lookahead.Kind == lexer.LEFT_ARROW) {
+				isAssignment = true
 				break
 			}
 			if lookahead.Kind == lexer.NEWLINE || lookahead.Kind == lexer.EOF {
 				break
 			}
-			if bracketLevel == 0 && lookahead.Kind != lexer.IDENTIFIER && lookahead.Kind != lexer.OPEN_BRACKET && lookahead.Kind != lexer.CLOSE_BRACKET && lookahead.Kind != lexer.NUMBER && lookahead.Kind != lexer.DOT {
+			if bracketLevel == 0 && parenLevel == 0 &&
+				lookahead.Kind != lexer.IDENTIFIER &&
+				lookahead.Kind != lexer.OPEN_BRACKET &&
+				lookahead.Kind != lexer.CLOSE_BRACKET &&
+				lookahead.Kind != lexer.OPEN_PAREN &&
+				lookahead.Kind != lexer.CLOSE_PAREN &&
+				lookahead.Kind != lexer.NUMBER &&
+				lookahead.Kind != lexer.DOT &&
+				lookahead.Kind != lexer.RIGHT_ARROW &&
+				lookahead.Kind != lexer.STAR {
 				break
 			}
 			lookaheadCount++
-			if p.tokIndex+lookaheadCount >= len(p.tokens) {
-				break
-			}
 		}
 
-		if isLeftArrow {
-			lhs := res.Register(p.call())
+		if isAssignment {
+			var lhs common.Expr
+			if curKind == lexer.STAR {
+				lhs = res.Register(p.factor())
+			} else {
+				lhs = res.Register(p.call())
+			}
 			if res.Error != nil {
 				return res
 			}
@@ -1699,6 +1992,20 @@ func (p *parser) expr() common.Expr {
 					ValueNode:    expr,
 					Pos_Start:    lhs.GetPosStart(),
 					Pos_End:      expr.GetPosEnd(),
+				})
+			case common.PointerMemberAccessNode:
+				return res.Success(common.PointerMemberAssignNode{
+					PointerAccess: lhs,
+					ValueNode:     expr,
+					Pos_Start:     lhs.GetPosStart(),
+					Pos_End:       expr.GetPosEnd(),
+				})
+			case common.DerefNode:
+				return res.Success(common.DerefAssignNode{
+					DerefNode: lhs,
+					ValueNode: expr,
+					Pos_Start: lhs.GetPosStart(),
+					Pos_End:   expr.GetPosEnd(),
 				})
 			default:
 				errorNya := common.InvalidSyntax(safePos(lhs.GetPosStart()), safePos(lhs.GetPosEnd()), "Illegal assignment target")

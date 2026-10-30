@@ -34,6 +34,10 @@ func valueTypeName(v common.Value) string {
 		return "list"
 	case common.Struct:
 		return "struct"
+	case common.Pointer:
+		return "pointer"
+	case common.Null:
+		return "nil"
 	default:
 		return "unknown"
 	}
@@ -96,6 +100,18 @@ func (i *Interpreter) Visit(node common.Expr, context *common.Context) common.Va
 		return i.VisitTypeAliasNode(n, context)
 	case common.StructTypeNode:
 		return i.VisitStructTypeNode(n, context)
+	case common.PointerTypeNode:
+		return i.VisitPointerTypeNode(n, context)
+	case common.PointerMemberAccessNode:
+		return i.VisitPointerMemberAccessNode(n, context)
+	case common.PointerMemberAssignNode:
+		return i.VisitPointerMemberAssignNode(n, context)
+	case common.DerefNode:
+		return i.VisitDerefNode(n, context)
+	case common.DerefAssignNode:
+		return i.VisitDerefAssignNode(n, context)
+	case common.AddressOfNode:
+		return i.VisitAddressOfNode(n, context)
 	case common.DependNode:
 		return i.VisitDependNode(n, context)
 	case *common.ParseResult:
@@ -201,10 +217,6 @@ func (i *Interpreter) VisitVarAccessNode(node common.Expr, context *common.Conte
 	varName := nodeVarAccessNode.VarNameTok.Value
 	value := context.GetSymbolTable().Get(varName)
 	if value == nil {
-		value = common.Null{}
-	}
-
-	if _, isNull := value.(common.Null); isNull {
 		return res.Failure(common.RTError(safePos(node.GetPosStart()), safePos(node.GetPosEnd()), fmt.Sprintf("'%s' is not defined", varName), context))
 	}
 
@@ -242,6 +254,14 @@ func (i *Interpreter) VisitVarAssignNode(node common.Expr, context *common.Conte
 		}
 		if baseTypeName != "" {
 			context.GetSymbolTable().Set("VariableType "+nodeVarAssignNode.VarName.Value, common.String{Value: baseTypeName, Context: context})
+			if strings.HasPrefix(baseTypeName, "pointer to ") {
+				tgt := strings.TrimPrefix(baseTypeName, "pointer to ")
+				context.GetSymbolTable().Set("PointerTargetType "+nodeVarAssignNode.VarName.Value, common.String{Value: tgt, Context: context})
+				if ptrVal, isPtr := value.(common.Pointer); isPtr && ptrVal.TargetType == "" {
+					ptrVal.TargetType = tgt
+					value = ptrVal
+				}
+			}
 		}
 	}
 
@@ -349,6 +369,20 @@ func (i *Interpreter) VisitBinOpNode(node common.Expr, context *common.Context) 
 			hasil, err = l.And(right)
 		case lexer.OR:
 			hasil, err = l.Or(right)
+		}
+	case common.Pointer:
+		switch nodeBinary.Operator.Kind {
+		case lexer.EQUALS:
+			hasil, err = l.Equal(right)
+		case lexer.NOT_EQUALS:
+			hasil, err = l.NotEqual(right)
+		}
+	case common.Null:
+		switch nodeBinary.Operator.Kind {
+		case lexer.EQUALS:
+			hasil, err = l.Equal(right)
+		case lexer.NOT_EQUALS:
+			hasil, err = l.NotEqual(right)
 		}
 	}
 
@@ -673,6 +707,9 @@ func (i *Interpreter) VisitFuncNode(node common.Expr, context *common.Context) c
 			Name:             funcName,
 			BodyNode:         nodeFunc.BodyNode,
 			ArgNames:         argNames,
+			ArgModifiers:     nodeFunc.ArgModifiers,
+			IsProcedure:      nodeFunc.IsProcedure,
+			ReturnType:       nodeFunc.ReturnType,
 			ShouldAutoReturn: nodeFunc.ShouldAutoReturn,
 			Context:          context,
 			Pos_Start:        nodeFunc.Pos_Start,
@@ -740,7 +777,7 @@ func (i *Interpreter) VisitCallNode(node common.Expr, context *common.Context) c
 			}
 		}
 	default:
-		returnValue = res.Register(i.Execute(fn, context, args))
+		returnValue = res.Register(i.Execute(fn, context, args, rawArgs))
 	}
 	if res.ShouldReturn() {
 		return res
@@ -777,7 +814,7 @@ func (i *Interpreter) VisitBreakNode(_ common.Expr, _ *common.Context) common.Va
 	return res.SuccessBreak()
 }
 
-func (i *Interpreter) Execute(node common.Value, context *common.Context, args []common.Value) common.Value {
+func (i *Interpreter) Execute(node common.Value, context *common.Context, args []common.Value, rawArgsOpt ...[]common.Expr) common.Value {
 	res := &common.RTResult{}
 	nodeFunc, ok := node.(common.BaseFunctionInterface)
 	if !ok {
@@ -793,6 +830,25 @@ func (i *Interpreter) Execute(node common.Value, context *common.Context, args [
 	value := res.Register(i.Visit(nodeFunc.GetBodyNode(), &execCtx))
 	if res.ShouldReturn() && res.FuncReturnValue == nil {
 		return res
+	}
+
+	var rawArgs []common.Expr
+	if len(rawArgsOpt) > 0 {
+		rawArgs = rawArgsOpt[0]
+	}
+
+	if fnVal, ok := node.(common.Function); ok {
+		for idx, argName := range fnVal.ArgNames {
+			if idx < len(fnVal.ArgModifiers) && idx < len(rawArgs) {
+				mod := strings.ToLower(fnVal.ArgModifiers[idx])
+				if mod == "out" || mod == "inout" || mod == "in/out" {
+					finalVal := execCtx.GetSymbolTable().Get(argName)
+					if finalVal != nil {
+						i.writeBack(rawArgs[idx], finalVal, context)
+					}
+				}
+			}
+		}
 	}
 
 	if nodeFunc.GetShouldAutoReturn() && value != nil {
@@ -885,6 +941,34 @@ func (i *Interpreter) AssignVariable(varName string, value common.Value, context
 						end = *posEnd
 					}
 					return res.Failure(common.RTError(start, end, fmt.Sprintf("Type mismatch: cannot assign %s to real variable '%s'", valueTypeName(value), varName), context))
+				}
+			case "pointer":
+				if _, ok := value.(common.Pointer); !ok {
+					if _, ok := value.(common.Null); !ok {
+						var start, end tools.Position
+						if posStart != nil {
+							start = *posStart
+						}
+						if posEnd != nil {
+							end = *posEnd
+						}
+						return res.Failure(common.RTError(start, end, fmt.Sprintf("Type mismatch: cannot assign %s to pointer variable '%s'", valueTypeName(value), varName), context))
+					}
+				}
+			default:
+				if strings.HasPrefix(declaredTypeStr.Value, "pointer") {
+					if _, ok := value.(common.Pointer); !ok {
+						if _, ok := value.(common.Null); !ok {
+							var start, end tools.Position
+							if posStart != nil {
+								start = *posStart
+							}
+							if posEnd != nil {
+								end = *posEnd
+							}
+							return res.Failure(common.RTError(start, end, fmt.Sprintf("Type mismatch: cannot assign %s to pointer variable '%s'", valueTypeName(value), varName), context))
+						}
+					}
 				}
 			}
 		}
@@ -1087,6 +1171,9 @@ func (i *Interpreter) VisitMemberAccessNode(node common.Expr, context *common.Co
 
 	structVal, ok := object.(common.Struct)
 	if !ok {
+		if _, isPtr := object.(common.Pointer); isPtr {
+			return res.Failure(common.RTError(safePos(accessNode.Object.GetPosStart()), safePos(accessNode.Object.GetPosEnd()), "Cannot use '.' on pointer; use '->' to access fields of a pointer", context))
+		}
 		return res.Failure(common.RTError(safePos(accessNode.Object.GetPosStart()), safePos(accessNode.Object.GetPosEnd()), "Object is not a struct", context))
 	}
 
@@ -1117,6 +1204,9 @@ func (i *Interpreter) VisitMemberAssignNode(node common.Expr, context *common.Co
 
 	structVal, ok := object.(common.Struct)
 	if !ok {
+		if _, isPtr := object.(common.Pointer); isPtr {
+			return res.Failure(common.RTError(safePos(assignNode.MemberAccess.Object.GetPosStart()), safePos(assignNode.MemberAccess.Object.GetPosEnd()), "Cannot use '.' on pointer; use '->' to access fields of a pointer", context))
+		}
 		return res.Failure(common.RTError(safePos(assignNode.MemberAccess.Object.GetPosStart()), safePos(assignNode.MemberAccess.Object.GetPosEnd()), "Object is not a struct", context))
 	}
 
@@ -1166,7 +1256,22 @@ func (i *Interpreter) VisitMemberAssignNode(node common.Expr, context *common.Co
 func (i *Interpreter) writeBack(target common.Expr, updatedValue common.Value, context *common.Context) {
 	switch t := target.(type) {
 	case common.VarAccessNode:
-		context.GetSymbolTable().Set(t.VarNameTok.Value, updatedValue)
+		st := context.GetSymbolTable()
+		curr := st
+		found := false
+		for curr != nil {
+			if curr.Symbols != nil {
+				if _, ok := curr.Symbols[t.VarNameTok.Value]; ok {
+					curr.Symbols[t.VarNameTok.Value] = updatedValue
+					found = true
+					break
+				}
+			}
+			curr = curr.Parent
+		}
+		if !found {
+			st.Set(t.VarNameTok.Value, updatedValue)
+		}
 	case common.ArrayIndexNode:
 		parentVal := i.Visit(t.Left, context)
 		if parentArr, ok := parentVal.(common.Array); ok {
@@ -1185,6 +1290,237 @@ func (i *Interpreter) writeBack(target common.Expr, updatedValue common.Value, c
 			parentStruct.Fields[t.MemberTok.Value] = updatedValue
 			i.writeBack(t.Object, parentStruct, context)
 		}
+	case common.PointerMemberAccessNode:
+		ptrVal := i.Visit(t.Object, context)
+		if ptr, ok := ptrVal.(common.Pointer); ok && ptr.Cell != nil {
+			parentVal, _ := ptr.Cell.Get()
+			if parentStruct, ok := parentVal.(common.Struct); ok {
+				parentStruct.Fields[t.MemberTok.Value] = updatedValue
+				ptr.Cell.Set(parentStruct)
+			}
+		}
+	case common.DerefNode:
+		ptrVal := i.Visit(t.PointerExpr, context)
+		if ptr, ok := ptrVal.(common.Pointer); ok && ptr.Cell != nil {
+			ptr.Cell.Set(updatedValue)
+		}
+	}
+}
+
+func (i *Interpreter) VisitPointerTypeNode(node common.Expr, context *common.Context) common.Value {
+	res := &common.RTResult{}
+	return res.Success(common.Type{
+		Definition: node,
+		Context:    context,
+		Pos_Start:  node.GetPosStart(),
+		Pos_End:    node.GetPosEnd(),
+	})
+}
+
+func (i *Interpreter) VisitPointerMemberAccessNode(node common.Expr, context *common.Context) common.Value {
+	res := &common.RTResult{}
+	accessNode, ok := node.(common.PointerMemberAccessNode)
+	if !ok {
+		return res.Failure(common.RTError(safePos(node.GetPosStart()), safePos(node.GetPosEnd()), "Expected pointer member access node", context))
+	}
+	object := res.Register(i.Visit(accessNode.Object, context))
+	if res.ShouldReturn() {
+		return res
+	}
+
+	ptr, ok := object.(common.Pointer)
+	if !ok {
+		return res.Failure(common.RTError(safePos(accessNode.Object.GetPosStart()), safePos(accessNode.Object.GetPosEnd()), "Cannot use '->' on non-pointer struct; use '.' to access fields of a struct", context))
+	}
+
+	if ptr.IsNil || ptr.Cell == nil {
+		return res.Failure(common.RTError(safePos(accessNode.Object.GetPosStart()), safePos(accessNode.Object.GetPosEnd()), "Runtime Error: Dereference of NIL pointer", context))
+	}
+
+	cellVal, err := ptr.Cell.Get()
+	if err != nil {
+		return res.Failure(common.RTError(safePos(accessNode.Object.GetPosStart()), safePos(accessNode.Object.GetPosEnd()), err.Details, context))
+	}
+
+	structVal, ok := cellVal.(common.Struct)
+	if !ok {
+		return res.Failure(common.RTError(safePos(accessNode.Object.GetPosStart()), safePos(accessNode.Object.GetPosEnd()), fmt.Sprintf("Pointer does not point to a struct, points to %s", valueTypeName(cellVal)), context))
+	}
+
+	val, ok := structVal.Fields[accessNode.MemberTok.Value]
+	if !ok {
+		return res.Failure(common.RTError(safePos(accessNode.MemberTok.PosStart), safePos(accessNode.MemberTok.PosEnd), fmt.Sprintf("Field '%s' not found in struct", accessNode.MemberTok.Value), context))
+	}
+
+	return res.Success(val)
+}
+
+func (i *Interpreter) VisitPointerMemberAssignNode(node common.Expr, context *common.Context) common.Value {
+	res := &common.RTResult{}
+	assignNode, ok := node.(common.PointerMemberAssignNode)
+	if !ok {
+		return res.Failure(common.RTError(safePos(node.GetPosStart()), safePos(node.GetPosEnd()), "Expected pointer member assign node", context))
+	}
+
+	object := res.Register(i.Visit(assignNode.PointerAccess.Object, context))
+	if res.ShouldReturn() {
+		return res
+	}
+
+	value := res.Register(i.Visit(assignNode.ValueNode, context))
+	if res.ShouldReturn() {
+		return res
+	}
+
+	ptr, ok := object.(common.Pointer)
+	if !ok {
+		return res.Failure(common.RTError(safePos(assignNode.PointerAccess.Object.GetPosStart()), safePos(assignNode.PointerAccess.Object.GetPosEnd()), "Cannot use '->' on non-pointer struct; use '.' to access fields of a struct", context))
+	}
+
+	if ptr.IsNil || ptr.Cell == nil {
+		return res.Failure(common.RTError(safePos(assignNode.PointerAccess.Object.GetPosStart()), safePos(assignNode.PointerAccess.Object.GetPosEnd()), "Runtime Error: Dereference of NIL pointer", context))
+	}
+
+	cellVal, err := ptr.Cell.Get()
+	if err != nil {
+		return res.Failure(common.RTError(safePos(assignNode.PointerAccess.Object.GetPosStart()), safePos(assignNode.PointerAccess.Object.GetPosEnd()), err.Details, context))
+	}
+
+	structVal, ok := cellVal.(common.Struct)
+	if !ok {
+		return res.Failure(common.RTError(safePos(assignNode.PointerAccess.Object.GetPosStart()), safePos(assignNode.PointerAccess.Object.GetPosEnd()), fmt.Sprintf("Pointer does not point to a struct, points to %s", valueTypeName(cellVal)), context))
+	}
+
+	fieldName := assignNode.PointerAccess.MemberTok.Value
+	if _, exists := structVal.Fields[fieldName]; !exists {
+		return res.Failure(common.RTError(safePos(assignNode.PointerAccess.MemberTok.PosStart), safePos(assignNode.PointerAccess.MemberTok.PosEnd), fmt.Sprintf("Field '%s' not found in struct", fieldName), context))
+	}
+
+	fieldType := structVal.FieldTypes[fieldName]
+	if fieldType == "" {
+		if existingVal, exists := structVal.Fields[fieldName]; exists {
+			if existingNum, ok := existingVal.(common.Number); ok {
+				if existingNum.IsReal {
+					fieldType = "real"
+				} else {
+					fieldType = "integer"
+				}
+			}
+		}
+	}
+
+	switch fieldType {
+	case "integer":
+		if numVal, ok := value.(common.Number); ok {
+			if numVal.IsReal || numVal.Value != math.Floor(numVal.Value) {
+				return res.Failure(common.RTError(safePos(assignNode.ValueNode.GetPosStart()), safePos(assignNode.ValueNode.GetPosEnd()), fmt.Sprintf("Type mismatch: cannot assign real number to integer field '%s'", fieldName), context))
+			}
+			numVal.IsReal = false
+			value = numVal
+		} else {
+			return res.Failure(common.RTError(safePos(assignNode.ValueNode.GetPosStart()), safePos(assignNode.ValueNode.GetPosEnd()), fmt.Sprintf("Type mismatch: cannot assign %s to integer field '%s'", valueTypeName(value), fieldName), context))
+		}
+	case "real":
+		if numVal, ok := value.(common.Number); ok {
+			numVal.IsReal = true
+			value = numVal
+		} else {
+			return res.Failure(common.RTError(safePos(assignNode.ValueNode.GetPosStart()), safePos(assignNode.ValueNode.GetPosEnd()), fmt.Sprintf("Type mismatch: cannot assign %s to real field '%s'", valueTypeName(value), fieldName), context))
+		}
+	}
+
+	structVal.Fields[fieldName] = value
+	if setErr := ptr.Cell.Set(structVal); setErr != nil {
+		return res.Failure(common.RTError(safePos(assignNode.PointerAccess.Object.GetPosStart()), safePos(assignNode.PointerAccess.Object.GetPosEnd()), setErr.Details, context))
+	}
+	return res.Success(value)
+}
+
+func (i *Interpreter) VisitDerefNode(node common.Expr, context *common.Context) common.Value {
+	res := &common.RTResult{}
+	derefNode, ok := node.(common.DerefNode)
+	if !ok {
+		return res.Failure(common.RTError(safePos(node.GetPosStart()), safePos(node.GetPosEnd()), "Expected deref node", context))
+	}
+	targetVal := res.Register(i.Visit(derefNode.PointerExpr, context))
+	if res.ShouldReturn() {
+		return res
+	}
+
+	ptr, ok := targetVal.(common.Pointer)
+	if !ok {
+		return res.Failure(common.RTError(safePos(derefNode.PointerExpr.GetPosStart()), safePos(derefNode.PointerExpr.GetPosEnd()), "Cannot dereference non-pointer value", context))
+	}
+
+	if ptr.IsNil || ptr.Cell == nil {
+		return res.Failure(common.RTError(safePos(derefNode.PointerExpr.GetPosStart()), safePos(derefNode.PointerExpr.GetPosEnd()), "Runtime Error: Dereference of NIL pointer", context))
+	}
+
+	val, err := ptr.Cell.Get()
+	if err != nil {
+		return res.Failure(common.RTError(safePos(derefNode.PointerExpr.GetPosStart()), safePos(derefNode.PointerExpr.GetPosEnd()), err.Details, context))
+	}
+	return res.Success(val)
+}
+
+func (i *Interpreter) VisitDerefAssignNode(node common.Expr, context *common.Context) common.Value {
+	res := &common.RTResult{}
+	assignNode, ok := node.(common.DerefAssignNode)
+	if !ok {
+		return res.Failure(common.RTError(safePos(node.GetPosStart()), safePos(node.GetPosEnd()), "Expected deref assign node", context))
+	}
+
+	targetVal := res.Register(i.Visit(assignNode.DerefNode.PointerExpr, context))
+	if res.ShouldReturn() {
+		return res
+	}
+
+	val := res.Register(i.Visit(assignNode.ValueNode, context))
+	if res.ShouldReturn() {
+		return res
+	}
+
+	ptr, ok := targetVal.(common.Pointer)
+	if !ok {
+		return res.Failure(common.RTError(safePos(assignNode.DerefNode.PointerExpr.GetPosStart()), safePos(assignNode.DerefNode.PointerExpr.GetPosEnd()), "Cannot dereference non-pointer value", context))
+	}
+
+	if ptr.IsNil || ptr.Cell == nil {
+		return res.Failure(common.RTError(safePos(assignNode.DerefNode.PointerExpr.GetPosStart()), safePos(assignNode.DerefNode.PointerExpr.GetPosEnd()), "Runtime Error: Dereference of NIL pointer", context))
+	}
+
+	if setErr := ptr.Cell.Set(val); setErr != nil {
+		return res.Failure(common.RTError(safePos(assignNode.DerefNode.PointerExpr.GetPosStart()), safePos(assignNode.DerefNode.PointerExpr.GetPosEnd()), setErr.Details, context))
+	}
+	return res.Success(val)
+}
+
+func (i *Interpreter) VisitAddressOfNode(node common.Expr, context *common.Context) common.Value {
+	res := &common.RTResult{}
+	addrNode, ok := node.(common.AddressOfNode)
+	if !ok {
+		return res.Failure(common.RTError(safePos(node.GetPosStart()), safePos(node.GetPosEnd()), "Expected address-of node", context))
+	}
+
+	switch t := addrNode.TargetExpr.(type) {
+	case common.VarAccessNode:
+		varName := t.VarNameTok.Value
+		val := context.GetSymbolTable().Get(varName)
+		if val == nil {
+			return res.Failure(common.RTError(safePos(t.GetPosStart()), safePos(t.GetPosEnd()), fmt.Sprintf("Undefined variable '%s'", varName), context))
+		}
+		addr := common.GetOrAllocVarAddress(varName)
+		ptr := common.Pointer{
+			Address:   addr,
+			Cell:      &common.VariableCell{Addr: addr, Ctx: context, VarName: varName},
+			IsNil:     false,
+			Context:   context,
+			Pos_Start: addrNode.Pos_Start,
+			Pos_End:   addrNode.Pos_End,
+		}
+		return res.Success(ptr)
+	default:
+		return res.Failure(common.RTError(safePos(addrNode.TargetExpr.GetPosStart()), safePos(addrNode.TargetExpr.GetPosEnd()), "Cannot take address of non-variable", context))
 	}
 }
 
@@ -1286,6 +1622,17 @@ func (i *Interpreter) InitializeType(typeNode common.Expr, context *common.Conte
 			Pos_Start:   t.Pos_Start,
 			Pos_End:     t.Pos_End,
 		})
+	case common.PointerTypeNode:
+		targetType, _ := i.GetBaseTypeName(t.TargetType, context)
+		return res.Success(common.Pointer{
+			Address:    0,
+			Cell:       nil,
+			TargetType: targetType,
+			IsNil:      true,
+			Context:    context,
+			Pos_Start:  t.Pos_Start,
+			Pos_End:    t.Pos_End,
+		})
 	case common.StructTypeNode:
 		fields := make(map[string]common.Value)
 		fieldTypes := make(map[string]string)
@@ -1319,10 +1666,21 @@ func (i *Interpreter) GetBaseTypeName(typeNode common.Expr, context *common.Cont
 		default:
 			val := context.GetSymbolTable().Get(typeName)
 			if typeDef, ok := val.(common.Type); ok {
+				if _, isStruct := typeDef.Definition.(common.StructTypeNode); isStruct {
+					return typeName, nil
+				}
 				return i.GetBaseTypeName(typeDef.Definition, context)
 			}
-			return "", nil
+			return typeName, nil
 		}
+	} else if p, ok := typeNode.(common.PointerTypeNode); ok {
+		inner, _ := i.GetBaseTypeName(p.TargetType, context)
+		if inner != "" {
+			return "pointer to " + inner, nil
+		}
+		return "pointer", nil
+	} else if s, ok := typeNode.(common.StructTypeNode); ok {
+		return s.StructName.Value, nil
 	}
 	return "", nil
 }
@@ -1333,6 +1691,22 @@ func valuesAreEqual(v1, v2 common.Value) bool {
 	}
 	if v1 == nil || v2 == nil {
 		return false
+	}
+
+	p1, okP1 := v1.(common.Pointer)
+	p2, okP2 := v2.(common.Pointer)
+	if okP1 && okP2 {
+		return (p1.IsNil && p2.IsNil) || (!p1.IsNil && !p2.IsNil && p1.Address == p2.Address)
+	}
+	if okP1 {
+		if _, isNull := v2.(common.Null); isNull {
+			return p1.IsNil
+		}
+	}
+	if okP2 {
+		if _, isNull := v1.(common.Null); isNull {
+			return p2.IsNil
+		}
 	}
 
 	n1, ok1 := v1.(common.Number)

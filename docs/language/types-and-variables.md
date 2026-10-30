@@ -87,3 +87,34 @@ algorithm
     print "Age: ", myAge, ", Price: $", price
 endprogram
 ```
+
+---
+
+## 5. Pointer Types & `nil`
+
+DAP provides native support for pointer types, dynamic heap allocation, and recursive data structures via the `pointer to <Type>` syntax.
+
+### Declaring Pointers
+Pointers are declared by specifying `pointer to` followed by the target type. Pointers default to the special literal `nil` before being assigned or allocated.
+
+```javascript
+program PointerDemo
+dictionary
+    x : integer
+    p : pointer to integer
+algorithm
+    x <- 42
+    p <- &x            {{ Address-of operator: p points to x }}
+    print "Value: ", *p {{ Dereference operator: outputs 42 }}
+
+    *p <- 100          {{ Mutate through pointer }}
+    print "New x: ", x  {{ outputs 100 }}
+endprogram
+```
+
+### The `nil` Literal
+The keyword `nil` represents an empty, unassigned, or terminal pointer value. It is commonly used to initialize list headers and mark the end of linked list chains.
+
+> [!TIP]
+> Pointers are heavily utilized when building dynamic structures such as Linked Lists and Stacks. For complete details on dynamic memory (`allocate`/`deallocate`) and pointer struct access (`->`), see the [Pointers & Dynamic Memory](../data-structures/pointers-and-memory.md) guide.
+

@@ -1,0 +1,2 @@
+File: pointer_strict_arrow_error.dap, line 6, in <program>
+Runtime Error: Cannot use '->' on non-pointer struct; use '.' to access fields of a struct
